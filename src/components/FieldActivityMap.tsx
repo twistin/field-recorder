@@ -55,7 +55,7 @@ export function FieldActivityMap({
       }).addTo(map);
 
       layerRef.current = L.layerGroup().addTo(map);
-      map.setView([40.4168, -3.7038], 4);
+      map.setView([42.2406, -8.7207], 10);
       mapRef.current = map;
       setIsMapReady(true);
     }
@@ -137,7 +137,7 @@ export function FieldActivityMap({
     if (boundsKey !== fittedBoundsKeyRef.current) {
       fittedBoundsKeyRef.current = boundsKey;
       if (bounds.length === 0) {
-        map.setView([40.4168, -3.7038], 4);
+        map.setView([42.2406, -8.7207], 10);
       } else if (bounds.length === 1) {
         map.setView(bounds[0], 9);
       } else {

@@ -59,7 +59,7 @@ export function SessionMap({
       }).addTo(map);
 
       markersLayerRef.current = L.layerGroup().addTo(map);
-      map.setView([40.4168, -3.7038], 5);
+      map.setView([42.2406, -8.7207], 10);
       mapRef.current = map;
       setIsMapReady(true);
     }
@@ -90,7 +90,7 @@ export function SessionMap({
     layerGroup.clearLayers();
 
     if (points.length === 0 && !draftPoint) {
-      map.setView([40.4168, -3.7038], 5);
+      map.setView([42.2406, -8.7207], 10);
       return;
     }
 

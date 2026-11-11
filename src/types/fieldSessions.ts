@@ -26,6 +26,37 @@ export interface SoundscapeClassification {
   engine: 'local-passive-v1' | 'local-passive-v2' | 'yamnet-mediapipe-v1';
 }
 
+export type SoundscapeTakeSource = 'zoom-h6' | 'in-app';
+export type SoundscapeTakeSyncStatus = 'local-only' | 'pending' | 'syncing' | 'synced' | 'error';
+
+/**
+ * Shared metadata for both imported Zoom H6 takes and in-app captures.
+ * The property types deliberately point at the existing session models so
+ * catalog/offline representations do not acquire a second weather or
+ * classification model.
+ */
+export interface SoundscapeTakeAcoustics {
+  durationSeconds: SessionAudioTake['durationSeconds'];
+  sampleRateHz: SessionAudioTake['sampleRateHz'];
+  bitDepth: SessionAudioTake['bitDepth'];
+  channels: SessionAudioTake['channels'];
+  classification: SoundscapeClassification | null;
+}
+
+export interface SoundscapeTakeWeather {
+  observed: SessionPoint['observedWeather'];
+  automatic: AutomaticWeatherSummary | null;
+}
+
+export interface SoundscapeTake {
+  id: string;
+  source: SoundscapeTakeSource;
+  sessionId: string | null;
+  syncStatus: SoundscapeTakeSyncStatus;
+  acoustics: SoundscapeTakeAcoustics;
+  weather: SoundscapeTakeWeather;
+}
+
 export interface SessionPhoto {
   id: string;
   fileName: string;
@@ -111,12 +142,12 @@ export interface FieldSession {
   points: SessionPoint[];
   audioTakes: SessionAudioTake[];
   routePlan?: SessionRoutePlan | null;
-  cloudSyncStatus?: 'local-only' | 'pending' | 'syncing' | 'synced' | 'error';
+  cloudSyncStatus?: SoundscapeTakeSyncStatus;
   cloudSyncedAt?: string | null;
   cloudError?: string | null;
   cloudManifestPath?: string | null;
   cloudManifestUrl?: string | null;
-  catalogSyncStatus?: 'local-only' | 'pending' | 'syncing' | 'synced' | 'error';
+  catalogSyncStatus?: SoundscapeTakeSyncStatus;
   catalogSyncedAt?: string | null;
   catalogError?: string | null;
 }

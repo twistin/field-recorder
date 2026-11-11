@@ -40,6 +40,14 @@ import { v4 as uuidv4 } from 'uuid';
 import { FieldActivityMap } from './components/FieldActivityMap';
 import { SessionMap } from './components/SessionMap';
 import { SessionPointCard } from './components/SessionPointCard';
+import { QuickCapturePanel } from './components/QuickCapturePanel';
+import { UnlinkedZoomTray, type UnlinkedZoomTake } from './components/UnlinkedZoomTray';
+import {
+  SoundscapeFilterToolbar,
+  filterSoundscapeTakes,
+  type SoundscapeFilterState,
+} from './components/SoundscapeFilterToolbar';
+import { SoundscapeDataTable } from './components/SoundscapeDataTable';
 import {
   Badge,
   Button,
@@ -80,7 +88,9 @@ import type {
   SessionPhoto,
   SessionPoint,
   SoundscapeClassification,
+  SoundscapeTake,
 } from './types/fieldSessions';
+import { calculateSessionDurationMinutes } from './lib/sessionDuration';
 import type { PublishedSelection } from './types/publishedSelections';
 
 type View = 'home' | 'session' | 'point' | 'export';
@@ -943,6 +953,53 @@ function buildSessionMapPoints(points: UiSessionPoint[]) {
     }));
 }
 
+function buildSoundscapeTakes(sessions: UiFieldSession[]): SoundscapeTake[] {
+  return sessions.flatMap((session) => {
+    const pointById = new Map(session.points.map((point) => [point.id, point]));
+    const sessionSyncStatus = session.cloudSyncStatus ?? 'local-only';
+    const inAppTakes: SoundscapeTake[] = session.points.map((point) => ({
+      id: `point:${session.id}:${point.id}`,
+      source: 'in-app',
+      sessionId: session.id,
+      syncStatus: sessionSyncStatus,
+      acoustics: {
+        durationSeconds: point.soundscapeClassification?.durationSeconds ?? null,
+        sampleRateHz: null,
+        bitDepth: null,
+        channels: null,
+        classification: point.soundscapeClassification ?? null,
+      },
+      weather: {
+        observed: point.observedWeather,
+        automatic: point.automaticWeather ?? null,
+      },
+    }));
+
+    const zoomTakes: SoundscapeTake[] = session.audioTakes.map((take) => {
+      const point = take.associatedPointId ? pointById.get(take.associatedPointId) : undefined;
+      return {
+        id: take.id,
+        source: 'zoom-h6',
+        sessionId: session.id,
+        syncStatus: take.cloudSyncedAt ? 'synced' : sessionSyncStatus,
+        acoustics: {
+          durationSeconds: take.durationSeconds,
+          sampleRateHz: take.sampleRateHz,
+          bitDepth: take.bitDepth,
+          channels: take.channels,
+          classification: point?.soundscapeClassification ?? null,
+        },
+        weather: {
+          observed: point?.observedWeather ?? '',
+          automatic: point?.automaticWeather ?? null,
+        },
+      };
+    });
+
+    return [...inAppTakes, ...zoomTakes];
+  });
+}
+
 function isSameLocalCalendarDay(left: Date | string | number, right: Date | string | number): boolean {
   const leftDate = new Date(left);
   const rightDate = new Date(right);
@@ -1106,20 +1163,20 @@ function buildSparklineAreaPath(values: number[], width: number, height: number,
 }
 
 function estimateSessionSpanLabel(session: UiFieldSession): string {
-  const sortedPoints = [...session.points].sort(
-    (left, right) => new Date(left.createdAt).getTime() - new Date(right.createdAt).getTime(),
-  );
-  const latestPointDate = sortedPoints[sortedPoints.length - 1]
-    ? new Date(sortedPoints[sortedPoints.length - 1].createdAt)
-    : null;
-  const endDate = session.endedAt ? new Date(session.endedAt) : latestPointDate;
-  const startDate = new Date(session.startedAt);
+  const minutes = calculateSessionDurationMinutes({
+    startedAt: session.startedAt,
+    endedAt: session.endedAt,
+    status: session.status,
+    eventTimestamps: session.points.map((point) => point.createdAt),
+    eventCount: session.points.length,
+    pointCount: session.points.length,
+    audioTakeCount: session.audioTakes.length,
+    photoCount: session.points.reduce((count, point) => count + point.photos.length, 0),
+  });
 
-  if (!endDate || Number.isNaN(endDate.getTime())) {
+  if (minutes == null) {
     return 'Sin tramo calculable';
   }
-
-  const minutes = Math.max(1, Math.round((endDate.getTime() - startDate.getTime()) / 60_000));
   const hours = Math.floor(minutes / 60);
   const remainingMinutes = minutes % 60;
 
@@ -1477,16 +1534,18 @@ function HomeActivityProfile({
           <span>{session ? estimateSessionSpanLabel(session) : 'Sin tramo'}</span>
         </div>
       </div>
-      <svg viewBox={`0 0 ${width} ${height}`} className="mytracks-profile-chart" role="img" aria-label="Gráfica de actividad">
-        <defs>
-          <linearGradient id="mytracks-profile-fill" x1="0%" x2="0%" y1="0%" y2="100%">
-            <stop offset="0%" stopColor="rgba(47, 120, 211, 0.32)" />
-            <stop offset="100%" stopColor="rgba(47, 120, 211, 0.04)" />
-          </linearGradient>
-        </defs>
-        <path d={areaPath} fill="url(#mytracks-profile-fill)" />
-        <path d={linePath} fill="none" stroke="currentColor" strokeWidth="3" strokeLinejoin="round" strokeLinecap="round" />
-      </svg>
+      {session && session.points.length > 0 ? (
+        <svg viewBox={`0 0 ${width} ${height}`} className="mytracks-profile-chart" role="img" aria-label="Gráfica de actividad">
+          <defs>
+            <linearGradient id="mytracks-profile-fill" x1="0%" x2="0%" y1="0%" y2="100%">
+              <stop offset="0%" stopColor="rgba(47, 120, 211, 0.32)" />
+              <stop offset="100%" stopColor="rgba(47, 120, 211, 0.04)" />
+            </linearGradient>
+          </defs>
+          <path d={areaPath} fill="url(#mytracks-profile-fill)" />
+          <path d={linePath} fill="none" stroke="currentColor" strokeWidth="3" strokeLinejoin="round" strokeLinecap="round" />
+        </svg>
+      ) : null}
     </div>
   );
 }
@@ -1633,6 +1692,13 @@ export default function App() {
   const [publishCaption, setPublishCaption] = useState('');
   const [publishedSelectionsForPoint, setPublishedSelectionsForPoint] = useState<PublishedSelection[]>([]);
   const [isPublishingSelection, setIsPublishingSelection] = useState(false);
+  const [soundscapeFilters, setSoundscapeFilters] = useState<SoundscapeFilterState>({
+    syncStatus: 'all',
+    acousticTags: [],
+    weatherConditions: [],
+    searchQuery: '',
+  });
+  const [selectedSoundscapeTakeIds, setSelectedSoundscapeTakeIds] = useState<string[]>([]);
 
   const currentGpsRef = useRef<GpsCoordinates | null>(null);
   const sessionsRef = useRef<UiFieldSession[]>([]);
@@ -1724,6 +1790,18 @@ export default function App() {
         )[0] ?? null
     : null;
   const homeFocusMapPoints = homeFocusSession ? buildSessionMapPoints(homeFocusSession.points) : [];
+  const soundscapeTakes = buildSoundscapeTakes(sessions);
+  const visibleSoundscapeTakes = filterSoundscapeTakes(soundscapeTakes, soundscapeFilters);
+  const soundscapeAcousticTags = Array.from(
+    new Set(soundscapeTakes.flatMap((take) => take.acoustics.classification?.tags ?? [])),
+  ).sort((left, right) => left.localeCompare(right));
+  const soundscapeWeatherConditions = Array.from(
+    new Set(
+      soundscapeTakes.flatMap((take) =>
+        [take.weather.observed, take.weather.automatic?.summary ?? ''].filter(Boolean),
+      ),
+    ),
+  ).sort((left, right) => left.localeCompare(right));
   const homeFocusTimelineKey = homeFocusSession ? `${new Date(homeFocusSession.startedAt).getFullYear()}-${String(new Date(homeFocusSession.startedAt).getMonth() + 1).padStart(2, '0')}` : null;
   const homeVisibleTimelineKey =
     homeTimelineKey && sessionTimelineGroups.some((group) => group.key === homeTimelineKey)
@@ -4319,6 +4397,14 @@ export default function App() {
         (left, right) => new Date(right.inferredRecordedAt).getTime() - new Date(left.inferredRecordedAt).getTime(),
       )
     : [];
+  const unlinkedZoomTakes: UnlinkedZoomTake[] = recordSessionAudioLibrary
+    .filter((take) => !take.associatedPointId)
+    .map((take) => ({ ...take, sessionId: null }));
+  const homeUnlinkedZoomTakes: UnlinkedZoomTake[] = sessions.flatMap((session) =>
+    session.audioTakes
+      .filter((take) => !take.associatedPointId)
+      .map((take) => ({ ...take, sessionId: session.id })),
+  );
   const recordPointPhotoOptions = recordPoint?.photos ?? [];
   const recordPointAudioOptions = recordSession
     ? recordSession.audioTakes.filter((take) => take.associatedPointId === recordPoint?.id)
@@ -6351,7 +6437,7 @@ export default function App() {
                 ? `Ficha preparada: ${recordPoint.placeName}.`
                 : 'Abre un registro para bajar al detalle.',
       },
-    ] as const;
+    ];
 
     if (!isCompactArchiveLayout && !isMobileViewport) {
       return (
@@ -6872,6 +6958,81 @@ export default function App() {
               <p className="module-copy text-sm">Esta salida todavía no tiene tomas H6 importadas.</p>
             )}
           </section>
+
+          <UnlinkedZoomTray
+            takes={unlinkedZoomTakes}
+            sessions={sessions.map((session) => ({ id: session.id, name: session.name }))}
+            onLinkToSession={async (take, targetSessionId) => {
+              if (!targetSessionId) {
+                announceStatus('La toma ya está dentro de la salida seleccionada.', 'info');
+                return;
+              }
+
+              const targetSession = sessionsRef.current.find((session) => session.id === targetSessionId);
+              const sourceSession = sessionsRef.current.find((session) => session.id === recordSession.id);
+              if (!targetSession || !sourceSession) {
+                throw new Error('No se encontró la salida seleccionada.');
+              }
+
+              await persistSession({
+                ...sourceSession,
+                audioTakes: sourceSession.audioTakes.filter((entry) => entry.id !== take.id),
+              });
+              await persistSession({
+                ...targetSession,
+                audioTakes: mergeSessionAudioTakes(
+                  targetSession.audioTakes,
+                  // sessionId is a tray projection, not part of the persisted
+                  // embedded SessionAudioTake contract.
+                  (() => {
+                    const { sessionId: _sessionId, ...storedTake } = take;
+                    return [storedTake];
+                  })(),
+                ),
+              });
+              announceStatus(`Toma ${take.fileName} vinculada a ${targetSession.name}.`, 'success');
+            }}
+            onAssociateCoordinates={async (take, coordinates) => {
+              const sourceSession = sessionsRef.current.find((session) => session.id === recordSession.id);
+              if (!sourceSession) {
+                throw new Error('No se encontró la salida de la toma.');
+              }
+
+              const pointId = uuidv4();
+              const createdAt = new Date().toISOString();
+              const point: SessionPoint = {
+                id: pointId,
+                createdAt,
+                gps: { lat: coordinates.lat, lon: coordinates.lon, accuracy: null },
+                placeName: 'Ubicación de toma H6',
+                habitat: '',
+                characteristics: '',
+                observedWeather: '',
+                tags: [],
+                notes: 'Punto creado al revisar una toma H6 sin asociar.',
+                zoomTakeReference: take.fileName,
+                microphoneSetup: '',
+                photos: [],
+              };
+
+              await persistSession({
+                ...sourceSession,
+                points: [...sourceSession.points, point],
+                audioTakes: sourceSession.audioTakes.map((entry) =>
+                  entry.id === take.id
+                    ? {
+                        ...entry,
+                        associatedPointId: pointId,
+                        matchedBy: 'manual',
+                        confidence: 'high',
+                        matchedPointDeltaMinutes: 0,
+                      }
+                    : entry,
+                ),
+              });
+              announceStatus(`Coordenadas asociadas a ${take.fileName}.`, 'success');
+            }}
+          />
         </div>
       </div>
     );
@@ -7271,10 +7432,110 @@ export default function App() {
     );
   }
 
+  function renderSoundscapeHomeWorkspace() {
+    return (
+      <section className="soundscape-main-workspace" aria-label="Tomas y sincronización">
+
+        <SoundscapeFilterToolbar
+          value={soundscapeFilters}
+          onChange={setSoundscapeFilters}
+          acousticTags={soundscapeAcousticTags}
+          weatherConditions={soundscapeWeatherConditions}
+          resultCount={visibleSoundscapeTakes.length}
+          totalCount={soundscapeTakes.length}
+        />
+        <SoundscapeDataTable
+          takes={visibleSoundscapeTakes}
+          selectedIds={selectedSoundscapeTakeIds}
+          onSelectionChange={setSelectedSoundscapeTakeIds}
+          onSyncSelected={(ids) => {
+            const sessionIds = Array.from(
+              new Set(
+                ids
+                  .map((id) => soundscapeTakes.find((take) => take.id === id)?.sessionId)
+                  .filter((id): id is string => Boolean(id)),
+              ),
+            );
+            setSelectedSoundscapeTakeIds([]);
+            void (async () => {
+              for (const sessionId of sessionIds) {
+                await syncSessionToCloudBackup(sessionId);
+              }
+            })();
+          }}
+        />
+        <UnlinkedZoomTray
+          takes={homeUnlinkedZoomTakes}
+          sessions={sessions.map((session) => ({ id: session.id, name: session.name }))}
+          onLinkToSession={async (take, targetSessionId) => {
+            const sourceSessionId = take.sessionId;
+            const sourceSession = sourceSessionId
+              ? sessionsRef.current.find((session) => session.id === sourceSessionId)
+              : recordSession;
+            const targetSession = sessionsRef.current.find((session) => session.id === targetSessionId);
+            if (!sourceSession || !targetSession) {
+              throw new Error('No se encontró la salida seleccionada.');
+            }
+            if (sourceSession.id === targetSession.id) {
+              announceStatus(`La toma ${take.fileName} ya pertenece a esa salida.`, 'info');
+              return;
+            }
+
+            const { sessionId: _sessionId, ...storedTake } = take;
+            await persistSession({
+              ...sourceSession,
+              audioTakes: sourceSession.audioTakes.filter((entry) => entry.id !== take.id),
+            });
+            await persistSession({
+              ...targetSession,
+              audioTakes: mergeSessionAudioTakes(targetSession.audioTakes, [storedTake]),
+            });
+            announceStatus(`Toma ${take.fileName} vinculada a ${targetSession.name}.`, 'success');
+          }}
+          onAssociateCoordinates={async (take, coordinates) => {
+            const sourceSession = take.sessionId
+              ? sessionsRef.current.find((session) => session.id === take.sessionId)
+              : recordSession;
+            if (!sourceSession) {
+              throw new Error('No se encontró la salida de la toma.');
+            }
+
+            const pointId = uuidv4();
+            const point: SessionPoint = {
+              id: pointId,
+              createdAt: new Date().toISOString(),
+              gps: { lat: coordinates.lat, lon: coordinates.lon, accuracy: null },
+              placeName: 'Ubicación de toma H6',
+              habitat: '',
+              characteristics: '',
+              observedWeather: '',
+              tags: [],
+              notes: 'Punto creado al revisar una toma H6 sin asociar.',
+              zoomTakeReference: take.fileName,
+              microphoneSetup: '',
+              photos: [],
+            };
+            await persistSession({
+              ...sourceSession,
+              points: [...sourceSession.points, point],
+              audioTakes: sourceSession.audioTakes.map((entry) =>
+                entry.id === take.id
+                  ? { ...entry, associatedPointId: pointId, matchedBy: 'manual', confidence: 'high', matchedPointDeltaMinutes: 0 }
+                  : entry,
+              ),
+            });
+            announceStatus(`Coordenadas asociadas a ${take.fileName}.`, 'success');
+          }}
+        />
+      </section>
+    );
+  }
+
   function renderMyTracksDesktopHome() {
     return (
       <section className="mytracks-home-shell" aria-label="Biblioteca principal de salidas">
-        <div className="panel surface-level--panel surface-emphasis--preview surface-border--subtle mytracks-source-pane">
+        <div className="workbench-sidebar-left">
+          <div className="panel surface-level--panel surface-emphasis--preview surface-border--subtle mytracks-source-pane">
           <div className="mytracks-pane-header">
             <p className="eyebrow">Fuente</p>
             <h2 className="mytracks-pane-title">Library</h2>
@@ -7310,9 +7571,9 @@ export default function App() {
               )}
             </section>
           </div>
-        </div>
+          </div>
 
-        <div className="panel surface-level--panel surface-emphasis--preview surface-border--subtle mytracks-list-pane">
+          <div className="panel surface-level--panel surface-emphasis--preview surface-border--subtle mytracks-list-pane">
           <div className="mytracks-pane-header mytracks-pane-header--list">
             <div>
               <p className="eyebrow">Salidas</p>
@@ -7358,9 +7619,11 @@ export default function App() {
               </Button>
             </div>
           )}
+          </div>
         </div>
 
-        <div className="panel surface-level--panel surface-emphasis--panel surface-border--subtle mytracks-map-pane">
+        <div className="workbench-main-center">
+          <div className="panel surface-level--panel surface-emphasis--panel surface-border--subtle mytracks-map-pane">
           <div className="mytracks-map-toolbar">
             <div className="mytracks-map-toolbar__group">
               <button type="button" className="mytracks-map-pill">OpenStreetMap</button>
@@ -7421,6 +7684,9 @@ export default function App() {
           </div>
 
           <HomeActivityProfile session={homeFocusSession} />
+          </div>
+
+          {renderSoundscapeHomeWorkspace()}
         </div>
 
         <div className="panel surface-level--panel surface-emphasis--preview surface-border--subtle mytracks-inspector-pane">
@@ -7618,7 +7884,8 @@ export default function App() {
 
   function renderMyTracksMobileHomeIndex() {
     return (
-      <Card
+      <>
+        <Card
         as="section"
         variant="panel"
         tone="sky"
@@ -7685,7 +7952,9 @@ export default function App() {
             <p className="module-copy text-sm">La primera salida aparecerá aquí como índice reciente.</p>
           </div>
         )}
-      </Card>
+        </Card>
+        {renderSoundscapeHomeWorkspace()}
+      </>
     );
   }
 
@@ -7862,11 +8131,11 @@ export default function App() {
 
               <div className="mytracks-home-commandbar__actions">
                 <div className="mytracks-home-commandbar__meta">
-                  <Badge key="online" variant={isOnline ? 'default' : 'offline'}>
+                  <Badge variant={isOnline ? 'default' : 'offline'}>
                     {isOnline ? 'En línea' : 'Offline'}
                   </Badge>
-                  <Badge key="storage" variant="muted">{storageSummary}</Badge>
-                  <Badge key="focus" variant="muted">
+                  <Badge variant="muted">{storageSummary}</Badge>
+                  <Badge variant="muted">
                     {activeSession ? `${activeSession.points.length} registros` : `${recentSessions.length} salidas`}
                   </Badge>
                 </div>
@@ -7904,11 +8173,11 @@ export default function App() {
               title={currentViewTitle}
               description={currentViewDescription}
               badgeItems={[
-                <Badge key="online" variant={isOnline ? 'default' : 'offline'}>
+                <Badge variant={isOnline ? 'default' : 'offline'}>
                   {isOnline ? 'En línea' : 'Offline'}
                 </Badge>,
-                <Badge key="storage" variant="muted">{storageSummary}</Badge>,
-                <Badge key="view" variant="muted">
+                <Badge variant="muted">{storageSummary}</Badge>,
+                <Badge variant="muted">
                   {view === 'session'
                     ? `${recentSessions.length} salidas`
                     : view === 'point'
@@ -8786,131 +9055,41 @@ export default function App() {
                           weatherStatus === 'loading'
                         }
                       >
-                        <div className="capture-mobile-hero__header">
-                          <p className="eyebrow eyebrow-inverse">Captura</p>
-                          <h3 className="display-heading text-3xl panel-primary-title">{activeSessionCaptureHeading}</h3>
-                          <p className="module-copy text-sm">
-                            {activeSession.region || 'zona sin definir'} · {formatDateTime(activeSession.startedAt, "d MMM · HH:mm")}
-                          </p>
-                        </div>
-
-                        {activeSessionDateWarning ? (
-                          <div className="capture-alert capture-alert--warning">
-                            <TriangleAlert className="h-4 w-4" />
-                            <div>{activeSessionDateWarning}</div>
-                          </div>
-                        ) : null}
-
-                        {!isOnline || storageMode === 'memory-only' ? (
-                          <div className="capture-status-stack" aria-label="Avisos del registro activo">
-                            {!isOnline ? (
-                              <div className="capture-alert capture-alert--offline">
-                                <WifiOff className="h-4 w-4" />
-                                <div>
-                                  <strong>Modo offline activo.</strong> La app completará lugar y clima cuando vuelva la conexión.
-                                </div>
-                              </div>
-                            ) : null}
-
-                            {storageMode === 'memory-only' ? (
-                              <div className="capture-alert capture-alert--warning">
-                                <RefreshCw className="h-4 w-4" />
-                                <div>
-                                  <strong>Sin archivo local.</strong> El punto queda en memoria hasta recuperar almacenamiento.
-                                </div>
-                              </div>
-                            ) : null}
-                          </div>
-                        ) : null}
-
-                        <ul className="capture-context-facts capture-mobile-facts" aria-label="Lectura inmediata del punto">
-                          <li className="capture-context-facts__item">
-                            <span className="capture-context-facts__label">Hora</span>
-                            <strong className="capture-context-facts__value">{captureTimeLabel}</strong>
-                            <span className="capture-context-facts__detail">{captureDateLabel}</span>
-                          </li>
-                          <li className="capture-context-facts__item">
-                            <span className="capture-context-facts__label">GPS</span>
-                            <strong className="capture-context-facts__value">{gpsAccuracyLabel}</strong>
-                            <span className="capture-context-facts__detail">{gpsLabel}</span>
-                          </li>
-                          <li className="capture-context-facts__item">
-                            <span className="capture-context-facts__label">Lugar</span>
-                            <strong className="capture-context-facts__value">{livePlaceLabel}</strong>
-                            <span className="capture-context-facts__detail">{locationMessage || locationStatusLabel}</span>
-                          </li>
-                          <li className="capture-context-facts__item">
-                            <span className="capture-context-facts__label">Clima</span>
-                            <strong className="capture-context-facts__value">{liveClimateLabel}</strong>
-                            <span className="capture-context-facts__detail">{weatherSnapshot?.details || weatherMessage}</span>
-                          </li>
-                        </ul>
-
-                        <div className="capture-mobile-primary">
-                          <button
-                            type="button"
-                            onClick={() => void addQuickPointToSession()}
-                            className="ui-button ui-button-primary capture-command-actions__primary-button"
-                            disabled={isQuickCapturing}
-                            aria-busy={isQuickCapturing}
-                          >
-                            <Mic className="h-4 w-4" />
-                            {isQuickCapturing ? 'Guardando...' : 'Guardar registro rápido'}
-                          </button>
-                          <p className="module-copy text-sm capture-command-actions__support">{captureQuickSaveSupportCopy}</p>
-                        </div>
-
-                        <div className="capture-mobile-toolgrid" role="group" aria-label="Acciones rápidas del registro">
-                          <button
-                            type="button"
-                            onClick={() => void listenAndClassifySoundscape()}
-                            disabled={soundscapeStatus === 'listening'}
-                            aria-busy={soundscapeStatus === 'listening'}
-                            className="listen-button capture-quick-tool"
-                          >
-                            <Sparkles className="h-5 w-5" />
-                            {soundscapeStatus === 'listening' ? 'Analizando...' : 'Detectar ambiente'}
-                          </button>
-                          <label className="ui-button ui-button-secondary ui-button-upload">
-                            <Camera className="h-4 w-4" />
-                            Añadir foto
-                            <input
-                              type="file"
-                              accept="image/*"
-                              capture="environment"
-                              multiple
-                              className="hidden"
-                              onChange={handleDraftPhotosInput}
-                            />
-                          </label>
-                          <button type="button" onClick={() => void activateGpsAndApplyToDraft()} className="ui-button ui-button-ghost">
-                            <LocateFixed className="h-4 w-4" />
-                            Activar GPS
-                          </button>
-                        </div>
-
-                        <div className="capture-mobile-toolbar">
-                          <button
-                            type="button"
-                            onClick={refreshDetectedPlace}
-                            disabled={!canRefreshDetectedPlace}
-                            aria-busy={locationStatus === 'loading'}
-                            className="ui-button ui-button-ghost"
-                          >
-                            <MapPin className="h-4 w-4" />
-                            Releer ubicación
-                          </button>
-                          <button
-                            type="button"
-                            onClick={refreshAutomaticWeather}
-                            disabled={!canRefreshWeather || weatherStatus === 'loading'}
-                            aria-busy={weatherStatus === 'loading'}
-                            className="ui-button ui-button-ghost"
-                          >
-                            <CloudRain className={`h-4 w-4 ${weatherStatus === 'loading' ? 'busy-spin' : ''}`} />
-                            Actualizar clima
-                          </button>
-                        </div>
+                        <QuickCapturePanel
+                          mobile
+                          heading={activeSessionCaptureHeading}
+                          regionLabel={activeSession.region || 'zona sin definir'}
+                          startedLabel={formatDateTime(activeSession.startedAt, "d MMM · HH:mm")}
+                          gpsAccuracyLabel={gpsAccuracyLabel}
+                          gpsDetail={gpsLabel}
+                          placeLabel={livePlaceLabel}
+                          placeDetail={locationMessage || locationStatusLabel}
+                          climateLabel={liveClimateLabel}
+                          climateDetail={weatherSnapshot?.details || weatherMessage}
+                          saveSupportCopy={captureQuickSaveSupportCopy}
+                          isSaving={isQuickCapturing}
+                          soundscapeStatus={soundscapeStatus}
+                          onQuickSave={() => void addQuickPointToSession()}
+                          onListen={() => void listenAndClassifySoundscape()}
+                          onPhotos={handleDraftPhotosInput}
+                          onActivateGps={() => void activateGpsAndApplyToDraft()}
+                          onRefreshPlace={refreshDetectedPlace}
+                          onRefreshWeather={refreshAutomaticWeather}
+                          canRefreshPlace={canRefreshDetectedPlace}
+                          canRefreshWeather={canRefreshWeather}
+                          weatherLoading={weatherStatus === 'loading'}
+                          gpsState={currentGps ? (currentGps.accuracy && currentGps.accuracy > 50 ? 'imprecise' : 'active') : 'unavailable'}
+                          gpsLabel={gpsLabel}
+                          isRecording={soundscapeStatus === 'listening'}
+                          cloudSyncStatus={activeSession.cloudSyncStatus ?? 'local-only'}
+                          catalogSyncStatus={activeSession.catalogSyncStatus ?? 'local-only'}
+                          isOnline={isOnline}
+                          onRetrySync={() => {
+                            void syncSessionToCloudBackup(activeSession.id);
+                            void syncSessionToCatalogStore(activeSession.id);
+                          }}
+                          isRetrying={isSyncingCloudSessionId === activeSession.id || isSyncingCatalogSessionId === activeSession.id}
+                        />
                       </div>
 
                       <div className="panel surface-level--panel surface-emphasis--panel surface-border--default log-form-card panel-tone panel-tone--mint capture-mobile-form">

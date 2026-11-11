@@ -3,6 +3,22 @@
 
 :root {
   color-scheme: dark;
+  --font-sans: "IBM Plex Sans", sans-serif;
+  --bg-app: #0f1115;
+  --bg-panel: #161920;
+  --bg-surface: #1d212a;
+  --bg-elevated: #252a35;
+  --bg-selected: #202736;
+  --border-subtle: #262b36;
+  --border-default: #313846;
+  --border-focus: #f59e0b;
+  --text-primary: #f3f4f6;
+  --text-secondary: #9ca3af;
+  --text-muted: #6b7280;
+  --text-accent: #fbbf24;
+  --accent-primary: #f59e0b;
+  --accent-primary-hover: #d97706;
+  --accent-primary-fg: #090a0d;
   --bg: #16100b;
   --bg-2: #211710;
   --panel: rgba(29, 20, 14, 0.82);
@@ -189,6 +205,399 @@ body[data-display-mode="sun"] {
     radial-gradient(circle at top left, rgba(47, 120, 211, 0.08), transparent 18%),
     radial-gradient(circle at top right, rgba(44, 139, 102, 0.06), transparent 20%),
     linear-gradient(180deg, #f5f3ef 0%, #ebe8e1 48%, #e1ddd6 100%);
+}
+
+.soundscape-filter-toolbar,
+.soundscape-data-table {
+  display: grid;
+  gap: 1rem;
+}
+
+.soundscape-filter-toolbar__header,
+.soundscape-filter-toolbar__status-group {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.soundscape-filter-toolbar__header > div {
+  flex: 0 0 auto;
+}
+
+.soundscape-filter-toolbar__search {
+  flex: 1 1 18rem;
+  min-width: min(100%, 18rem);
+}
+
+.soundscape-filter-toolbar__search input {
+  width: 100%;
+}
+
+.soundscape-filter-toolbar__status-group {
+  margin: 0;
+  border: 0;
+  padding: 0;
+}
+
+.soundscape-filter-toolbar__status-group legend {
+  flex: 0 0 auto;
+}
+
+.soundscape-data-table__sync-button:disabled {
+  background: var(--bg-surface);
+  color: var(--text-muted);
+  border: 1px solid var(--border-subtle);
+  cursor: not-allowed;
+}
+
+.soundscape-main-workspace {
+  display: grid;
+  gap: 1rem;
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+
+/* Neutral Carbon Studio workstation pass. Keep the existing DOM and test
+   hooks, but give the desktop home a deliberate three-column work surface. */
+@media (min-width: 1024px) {
+  .mytracks-home-shell {
+    grid-template-columns: 280px minmax(0, 1fr) 300px;
+    grid-template-rows: auto minmax(0, 1fr);
+    gap: 0.75rem;
+    align-items: stretch;
+  }
+
+  .mytracks-source-pane {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .mytracks-list-pane {
+    grid-column: 1;
+    grid-row: 2;
+  }
+
+  /* Carbon tokens are intentionally applied after legacy theme aliases so
+     existing components inherit the same workstation surface without a DOM
+     rewrite. */
+  :root {
+    --bg: var(--bg-app);
+    --bg-2: var(--bg-panel);
+    --panel: var(--bg-panel);
+    --panel-strong: var(--bg-surface);
+    --panel-soft: var(--bg-surface);
+    --panel-elevated: var(--bg-elevated);
+    --line: var(--border-subtle);
+    --line-strong: var(--border-default);
+    --ink: var(--text-primary);
+    --ink-soft: var(--text-secondary);
+    --muted: var(--text-muted);
+    --text-support: var(--text-secondary);
+    --text-support-strong: var(--text-primary);
+    --text-meta: var(--text-secondary);
+    --text-subtle: var(--text-muted);
+    --signal-strong: var(--accent-primary);
+    --signal-soft: color-mix(in srgb, var(--accent-primary) 16%, transparent);
+    --accent: var(--accent-primary);
+    --accent-soft: color-mix(in srgb, var(--accent-primary) 16%, transparent);
+    --ember: var(--text-accent);
+    --surface-border-subtle: var(--border-subtle);
+    --surface-border-default: var(--border-default);
+    --surface-border-strong: var(--border-focus);
+    --interactive-selected-border: var(--border-focus);
+    --interactive-selected-background: var(--bg-selected);
+    --focus-border: var(--border-focus);
+    --focus-ring: color-mix(in srgb, var(--border-focus) 45%, transparent);
+  }
+
+  body {
+    color: var(--text-primary);
+    background: var(--bg-app);
+    font-family: "IBM Plex Sans", sans-serif;
+  }
+
+  .fieldnotes-shell,
+  .fieldnotes-app,
+  .fieldnotes-shell-body,
+  .fieldnotes-workspace,
+  .fieldnotes-main {
+    border-inline-color: transparent !important;
+  }
+
+  .display-heading,
+  .mytracks-pane-title,
+  .mytracks-home-commandbar__title,
+  .mytracks-track-row__title,
+  .mytracks-inspector-title,
+  .soundscape-filter-toolbar__title,
+  .soundscape-data-table__title {
+    font-family: "IBM Plex Sans", sans-serif;
+    letter-spacing: -0.02em;
+  }
+
+  .mytracks-track-row,
+  .mytracks-source-item,
+  .soundscape-filter-toolbar,
+  .soundscape-data-table,
+  .unlinked-zoom-tray {
+    border-radius: 6px;
+  }
+
+  .mytracks-track-row.is-active {
+    background: var(--bg-selected);
+    border: 1px solid var(--border-focus);
+    color: var(--text-primary);
+  }
+
+  .mytracks-track-row.is-active .mytracks-track-row__stamp,
+  .mytracks-track-row.is-active .mytracks-track-row__meta,
+  .mytracks-track-row.is-active .mytracks-track-row__detail {
+    color: var(--text-secondary);
+  }
+
+  .mytracks-map-pane,
+  .mytracks-source-pane,
+  .mytracks-list-pane,
+  .mytracks-inspector-pane {
+    background: var(--bg-panel);
+    border-color: var(--border-subtle);
+    border-radius: 8px;
+  }
+
+  .mytracks-map-stage .field-map {
+    border-radius: 6px !important;
+  }
+
+  .mytracks-profile-shell {
+    border-top: 1px solid var(--border-subtle);
+    padding: 0.7rem 0.2rem 0;
+  }
+
+  .mytracks-profile-chart {
+    color: var(--accent-primary);
+  }
+
+  .soundscape-filter-toolbar__header,
+  .soundscape-data-table__header {
+    padding: 16px 20px;
+  }
+
+  .soundscape-data-table__scroll {
+    padding-inline: 20px;
+  }
+
+  .soundscape-data-table thead th {
+    padding: 16px 20px;
+  }
+
+  .soundscape-data-table tbody td,
+  .soundscape-data-table tbody th {
+    padding: 12px 20px;
+  }
+
+  .soundscape-data-table .ui-button {
+    height: 32px;
+    padding: 0 12px;
+    border-radius: 6px;
+    font-size: 12px;
+    font-weight: 600;
+  }
+
+  .mytracks-track-row__stamp,
+  .mytracks-track-row__meta,
+  .mytracks-track-row__detail,
+  .mytracks-pane-count,
+  .mytracks-map-statusbar,
+  .mytracks-profile-shell__meta,
+  .soundscape-filter-toolbar__count,
+  .soundscape-data-table td:nth-child(4),
+  .mytracks-inspector-facts dd {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .mytracks-source-item.is-active {
+    background: var(--bg-selected);
+    border-color: var(--border-focus);
+    color: var(--text-primary);
+  }
+
+  .mytracks-source-item.is-active small {
+    color: var(--text-secondary);
+  }
+
+  @media (max-width: 1023px) {
+    .soundscape-main-workspace {
+      grid-column: 1 / -1;
+    }
+  }
+
+  .mytracks-map-pane {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .soundscape-main-workspace {
+    grid-column: 2;
+    grid-row: 2;
+    min-width: 0;
+  }
+
+  .mytracks-inspector-pane {
+    grid-column: 3;
+    grid-row: 1 / span 2;
+    min-height: 100%;
+  }
+
+  .mytracks-map-stage .field-map {
+    height: 360px;
+  }
+}
+
+.soundscape-main-workspace__heading {
+  align-items: end;
+  display: flex;
+  justify-content: space-between;
+}
+
+.soundscape-filter-toolbar__header,
+.soundscape-data-table__header {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: .75rem;
+  justify-content: space-between;
+}
+
+.soundscape-filter-toolbar__title,
+.soundscape-data-table__title {
+  font-family: "Sora", sans-serif;
+  font-size: 1.05rem;
+  margin: .15rem 0 0;
+}
+
+.soundscape-filter-toolbar__count {
+  color: var(--text-meta);
+  font-family: "IBM Plex Mono", monospace;
+  font-size: .75rem;
+}
+
+.soundscape-filter-toolbar__group {
+  border: 0;
+  display: grid;
+  gap: .6rem;
+  margin: 0;
+  min-inline-size: 0;
+  padding: 0;
+}
+
+.soundscape-filter-toolbar__group legend {
+  color: var(--text-meta);
+  font-size: .72rem;
+  font-weight: 700;
+  letter-spacing: .08em;
+  margin-bottom: .1rem;
+  text-transform: uppercase;
+}
+
+.soundscape-filter-toolbar__pills,
+.soundscape-filter-toolbar__checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem;
+}
+
+.soundscape-filter-toolbar__pill,
+.soundscape-filter-toolbar__check {
+  align-items: center;
+  border: 1px solid var(--surface-border-default);
+  border-radius: 999px;
+  color: var(--text-support);
+  cursor: pointer;
+  display: inline-flex;
+  gap: .45rem;
+  min-block-size: 2.75rem;
+  padding: .5rem .75rem;
+}
+
+.soundscape-filter-toolbar__pill:has(input:checked),
+.soundscape-filter-toolbar__check:has(input:checked) {
+  background: var(--interactive-selected-background);
+  border-color: var(--interactive-selected-border);
+  color: var(--ink);
+}
+
+.soundscape-filter-toolbar input,
+.soundscape-data-table input {
+  accent-color: var(--accent);
+  block-size: 1.1rem;
+  inline-size: 1.1rem;
+}
+
+.soundscape-data-table__scroll {
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+}
+
+.soundscape-data-table table {
+  border-collapse: collapse;
+  min-inline-size: 700px;
+  width: 100%;
+}
+
+.soundscape-data-table th,
+.soundscape-data-table td {
+  border-bottom: 1px solid var(--surface-border-subtle);
+  padding: .8rem .65rem;
+  text-align: start;
+  vertical-align: middle;
+}
+
+.soundscape-data-table thead th {
+  color: var(--text-meta);
+  font-size: .72rem;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.soundscape-data-table tbody th {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.soundscape-data-table tbody tr[data-selected="true"] {
+  background: var(--interactive-selected-background);
+}
+
+.soundscape-data-table__select-cell {
+  text-align: center !important;
+  width: 3rem;
+}
+
+.soundscape-data-table__sort {
+  background: transparent;
+  border: 0;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  padding: .45rem .2rem;
+}
+
+.soundscape-data-table__sort:hover {
+  color: var(--ink);
+}
+
+.soundscape-data-table__engine {
+  color: var(--text-subtle);
+  font-family: "IBM Plex Mono", monospace;
+  font-size: .68rem;
+}
+
+.soundscape-data-table__empty {
+  color: var(--text-meta);
+  margin: 1rem 0;
+  text-align: center;
 }
 
 body::before,
@@ -3665,6 +4074,48 @@ audio {
   gap: 0.28rem;
 }
 
+.unlinked-zoom-tray {
+  display: grid;
+  gap: 1rem;
+  grid-column: 1 / -1;
+  padding: 1.15rem;
+  border: 1px solid var(--line-strong);
+  background: var(--surface-foundation-card);
+}
+
+.unlinked-zoom-tray__actions {
+  display: grid;
+  gap: 0.55rem;
+  min-width: min(100%, 20rem);
+}
+
+.unlinked-zoom-tray__actions select,
+.unlinked-zoom-tray__actions input {
+  min-height: 2.75rem;
+  width: 100%;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--panel-strong);
+  color: var(--ink);
+}
+
+.unlinked-zoom-tray__coordinates {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.55rem;
+}
+
+.unlinked-zoom-tray__coordinates button {
+  grid-column: 1 / -1;
+}
+
+@media (max-width: 700px) {
+  .unlinked-zoom-tray__item {
+    display: grid;
+  }
+}
+
 .library-entry-card--preview .library-entry-card__title {
   font-size: 0.96rem;
 }
@@ -4887,6 +5338,53 @@ audio {
 .capture-quick-tools,
 .capture-maintenance-tools {
   margin-top: 1rem;
+}
+
+.field-status-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-top: 1rem;
+  padding: 0.65rem;
+  border: 1px solid var(--surface-border-default);
+  border-radius: var(--radius-md);
+  background: rgba(7, 14, 24, 0.36);
+}
+
+.field-status-bar__items {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.field-status-bar__retry {
+  min-height: 44px;
+  flex-shrink: 0;
+}
+
+.quick-capture-panel__header {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.quick-capture-panel .capture-context-facts {
+  margin-top: 1rem;
+}
+
+:root[data-display-mode="sun"] .field-status-bar {
+  background: rgba(255, 255, 255, 0.72);
+}
+
+@media (max-width: 640px) {
+  .field-status-bar {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .field-status-bar__retry {
+    width: 100%;
+  }
 }
 
 .capture-status-summary {
@@ -8338,6 +8836,361 @@ select:focus-visible {
   }
 }
 
+/* Final workstation overrides: these intentionally win over legacy responsive
+   theme rules above while preserving every existing selector and ARIA hook. */
+:root {
+  --bg: var(--bg-app);
+  --bg-2: var(--bg-panel);
+  --panel: var(--bg-panel);
+  --panel-strong: var(--bg-surface);
+  --panel-soft: var(--bg-surface);
+  --panel-elevated: var(--bg-elevated);
+  --line: var(--border-subtle);
+  --line-strong: var(--border-default);
+  --ink: var(--text-primary);
+  --ink-soft: var(--text-secondary);
+  --muted: var(--text-muted);
+  --text-support: var(--text-secondary);
+  --text-support-strong: var(--text-primary);
+  --text-meta: var(--text-secondary);
+  --text-subtle: var(--text-muted);
+  --signal-strong: var(--accent-primary);
+  --signal-soft: color-mix(in srgb, var(--accent-primary) 16%, transparent);
+  --accent: var(--accent-primary);
+  --accent-soft: color-mix(in srgb, var(--accent-primary) 16%, transparent);
+  --ember: var(--text-accent);
+  --surface-border-subtle: var(--border-subtle);
+  --surface-border-default: var(--border-default);
+  --surface-border-strong: var(--border-focus);
+  --interactive-selected-border: var(--border-focus);
+  --interactive-selected-background: var(--bg-selected);
+  --focus-border: var(--border-focus);
+}
+
+body {
+  color: var(--text-primary);
+  background: var(--bg-app);
+  font-family: "IBM Plex Sans", sans-serif;
+}
+
+.fieldnotes-shell,
+.fieldnotes-app,
+.fieldnotes-shell-body,
+.fieldnotes-workspace,
+.fieldnotes-main {
+  border-inline-color: transparent !important;
+}
+
+.display-heading,
+.mytracks-pane-title,
+.mytracks-home-commandbar__title,
+.mytracks-track-row__title,
+.mytracks-inspector-title,
+.soundscape-filter-toolbar__title,
+.soundscape-data-table__title {
+  font-family: "IBM Plex Sans", sans-serif;
+  letter-spacing: -0.02em;
+}
+
+.mytracks-track-row,
+.mytracks-source-item,
+.soundscape-filter-toolbar,
+.soundscape-data-table,
+.unlinked-zoom-tray {
+  border-radius: 6px !important;
+}
+
+.mytracks-track-row.is-active {
+  background: var(--bg-selected) !important;
+  border: 1px solid var(--border-focus) !important;
+  color: var(--text-primary);
+}
+
+.mytracks-track-row.is-active .mytracks-track-row__stamp,
+.mytracks-track-row.is-active .mytracks-track-row__meta,
+.mytracks-track-row.is-active .mytracks-track-row__detail {
+  color: var(--text-secondary);
+}
+
+.mytracks-map-pane,
+.mytracks-source-pane,
+.mytracks-list-pane,
+.mytracks-inspector-pane {
+  background: var(--bg-panel) !important;
+  border-color: var(--border-subtle) !important;
+  border-radius: 8px !important;
+}
+
+.mytracks-list-pane .module-copy,
+.mytracks-list-empty,
+.mytracks-list-empty__title {
+  color: var(--text-primary) !important;
+}
+
+/* Final field-mode surface contract. */
+:root {
+  --bg-app: #0f1115;
+  --bg-panel: #161920;
+  --bg-surface: #1d212a;
+  --bg-selected: #202736;
+  --text-primary: #f8fafc;
+  --text-secondary: #cbd5e1;
+  --text-muted: #94a3b8;
+  --border-subtle: #262b36;
+  --border-default: #334155;
+}
+
+:root[data-display-mode="sun"] {
+  --bg-app: #f4f1ea;
+  --bg-panel: #fff;
+  --bg-surface: #f8fafc;
+  --bg-selected: #fef3c7;
+  --text-primary: #0f172a;
+  --text-secondary: #334155;
+  --text-muted: #475569;
+  --border-subtle: #e2e8f0;
+  --border-default: #cbd5e1;
+  --border-focus: #d97706;
+}
+
+:root,
+:root[data-display-mode="sun"] {
+  --bg: var(--bg-app);
+  --bg-2: var(--bg-panel);
+  --panel: var(--bg-panel);
+  --panel-strong: var(--bg-surface);
+  --panel-soft: var(--bg-surface);
+  --line: var(--border-subtle);
+  --line-strong: var(--border-default);
+  --ink: var(--text-primary);
+  --ink-soft: var(--text-secondary);
+  --muted: var(--text-muted);
+  --text-support: var(--text-secondary);
+  --text-support-strong: var(--text-primary);
+  --text-meta: var(--text-muted);
+  --text-subtle: var(--text-muted);
+  --surface-border-subtle: var(--border-subtle);
+  --surface-border-default: var(--border-default);
+  --surface-border-strong: var(--border-focus);
+}
+
+.mytracks-source-pane,
+.mytracks-sessions-pane,
+.mytracks-map-pane,
+.mytracks-inspector-pane,
+.soundscape-filter-toolbar,
+.soundscape-data-table {
+  background: var(--bg-panel) !important;
+  border: 1px solid var(--border-default) !important;
+  box-shadow: none !important;
+  color: var(--text-primary);
+}
+
+.mytracks-source-pane,
+.mytracks-sessions-pane,
+.mytracks-map-pane,
+.mytracks-inspector-pane {
+  border-color: var(--border-subtle) !important;
+}
+
+.soundscape-filter-toolbar__title,
+.soundscape-data-table__title,
+.mytracks-inspector-title,
+.mytracks-inspector-facts dd,
+.mytracks-inspector-pane,
+.mytracks-source-pane {
+  color: var(--text-primary) !important;
+}
+
+.mytracks-inspector-facts dt,
+.mytracks-inspector-facts dd,
+.mytracks-inspector-pane .eyebrow,
+.mytracks-inspector-pane .module-copy,
+.mytracks-source-pane .eyebrow,
+.mytracks-source-pane .module-copy {
+  color: var(--text-secondary);
+}
+
+.mytracks-pane-header .eyebrow,
+.mytracks-source-group__label,
+.mytracks-source-year__label,
+.soundscape-data-table thead th,
+.soundscape-data-table__empty {
+  color: var(--text-secondary) !important;
+}
+
+.soundscape-filter-toolbar__title,
+.soundscape-data-table__title,
+.soundscape-main-workspace > .soundscape-main-workspace__heading {
+  font-family: var(--font-sans) !important;
+}
+
+/* Biblioteca: three stable workbench columns on desktop. */
+.mytracks-home-shell {
+  border: 0 !important;
+  outline: 0 !important;
+}
+
+.workbench-sidebar-left,
+.workbench-main-center {
+  min-width: 0;
+}
+
+.workbench-sidebar-left {
+  align-self: start;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.workbench-main-center {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.workbench-main-center .mytracks-map-pane,
+.workbench-main-center .soundscape-main-workspace {
+  min-width: 0;
+}
+
+.soundscape-main-workspace .display-heading {
+  font-family: var(--font-sans);
+}
+
+.mytracks-home-shell .ui-button,
+.mytracks-mobile-map-card__actions .ui-button,
+.mytracks-home-shell .mode-toggle,
+.mytracks-mobile-map-card__mode-toggle {
+  min-height: 32px;
+  padding: 6px 12px;
+  border-radius: 6px !important;
+  font-size: 12px;
+}
+
+@media (min-width: 1024px) {
+  .mytracks-home-shell {
+    grid-template-columns: minmax(0, 280px) minmax(0, 1fr) 300px;
+    grid-template-rows: auto;
+    align-items: start;
+  }
+
+  .workbench-sidebar-left,
+  .workbench-main-center,
+  .mytracks-inspector-pane {
+    grid-column: auto;
+    grid-row: auto;
+  }
+
+  .mytracks-inspector-pane {
+    align-self: start;
+    width: 300px;
+    min-height: 0;
+  }
+}
+
+.layout-home--focused {
+  opacity: 1 !important;
+}
+
+.mytracks-map-stage .field-map {
+  height: 360px;
+  border-radius: 6px !important;
+}
+
+.mytracks-profile-shell {
+  border-top: 1px solid var(--border-subtle);
+  padding: 0.7rem 0.2rem 0;
+}
+
+.mytracks-profile-chart {
+  color: var(--accent-primary);
+}
+
+.soundscape-filter-toolbar__header,
+.soundscape-data-table__header {
+  padding: 16px 20px;
+}
+
+.soundscape-data-table__scroll {
+  padding-inline: 20px;
+}
+
+.soundscape-data-table thead th {
+  padding: 16px 20px;
+}
+
+.soundscape-data-table tbody td,
+.soundscape-data-table tbody th {
+  padding: 12px 20px;
+}
+
+.soundscape-data-table .ui-button {
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.mytracks-track-row__stamp,
+.mytracks-track-row__meta,
+.mytracks-track-row__detail,
+.mytracks-pane-count,
+.mytracks-map-statusbar,
+.mytracks-profile-shell__meta,
+.soundscape-filter-toolbar__count,
+.soundscape-data-table td:nth-child(4),
+.mytracks-inspector-facts dd {
+  font-variant-numeric: tabular-nums;
+}
+
+.mytracks-source-item.is-active {
+  background: var(--bg-selected) !important;
+  border-color: var(--border-focus) !important;
+  color: var(--text-primary);
+}
+
+.mytracks-source-item.is-active small {
+  color: var(--text-secondary);
+}
+
+@media (min-width: 1024px) {
+  .mytracks-home-shell {
+    grid-template-columns: 280px minmax(0, 1fr) 300px;
+    grid-template-rows: auto minmax(0, 1fr);
+    gap: 0.75rem;
+    align-items: stretch;
+  }
+
+  .mytracks-source-pane {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .mytracks-list-pane {
+    grid-column: 1;
+    grid-row: 2;
+  }
+
+  .mytracks-map-pane {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .soundscape-main-workspace {
+    grid-column: 2;
+    grid-row: 2;
+    min-width: 0;
+  }
+
+  .mytracks-inspector-pane {
+    grid-column: 3;
+    grid-row: 1 / span 2;
+    min-height: 100%;
+  }
+}
+
 @media (min-width: 1120px) {
   .layout-record {
     grid-template-columns: minmax(330px, 370px) minmax(0, 1fr);
@@ -8463,4 +9316,187 @@ select:focus-visible {
   background:
     linear-gradient(180deg, rgba(47, 120, 211, 0.08), rgba(255, 255, 255, 0)),
     rgba(233, 241, 250, 0.92);
+}
+
+/* Neutral Carbon Studio final cascade. */
+:root {
+  --bg: var(--bg-app);
+  --bg-2: var(--bg-panel);
+  --panel: var(--bg-panel);
+  --panel-strong: var(--bg-surface);
+  --panel-soft: var(--bg-surface);
+  --panel-elevated: var(--bg-elevated);
+  --line: var(--border-subtle);
+  --line-strong: var(--border-default);
+  --ink: var(--text-primary);
+  --ink-soft: var(--text-secondary);
+  --muted: var(--text-muted);
+  --text-support: var(--text-secondary);
+  --text-support-strong: var(--text-primary);
+  --text-meta: var(--text-secondary);
+  --text-subtle: var(--text-muted);
+  --signal-strong: var(--accent-primary);
+  --accent: var(--accent-primary);
+  --ember: var(--text-accent);
+  --surface-border-subtle: var(--border-subtle);
+  --surface-border-default: var(--border-default);
+  --surface-border-strong: var(--border-focus);
+  --interactive-selected-border: var(--border-focus);
+  --interactive-selected-background: var(--bg-selected);
+}
+
+body {
+  color: var(--text-primary);
+  background: var(--bg-app);
+  font-family: "IBM Plex Sans", sans-serif;
+}
+
+.fieldnotes-shell,
+.fieldnotes-app,
+.fieldnotes-shell-body,
+.fieldnotes-workspace,
+.fieldnotes-main {
+  border-inline-color: transparent !important;
+}
+
+.display-heading,
+.mytracks-pane-title,
+.mytracks-home-commandbar__title,
+.mytracks-track-row__title,
+.mytracks-inspector-title,
+.soundscape-filter-toolbar__title,
+.soundscape-data-table__title {
+  font-family: "IBM Plex Sans", sans-serif;
+  letter-spacing: -0.02em;
+}
+
+.mytracks-track-row,
+.mytracks-source-item,
+.soundscape-filter-toolbar,
+.soundscape-data-table,
+.unlinked-zoom-tray {
+  border-radius: 6px !important;
+}
+
+.mytracks-track-row.is-active {
+  background: var(--bg-selected) !important;
+  border: 1px solid var(--border-focus) !important;
+  color: var(--text-primary);
+}
+
+.mytracks-track-row.is-active .mytracks-track-row__stamp,
+.mytracks-track-row.is-active .mytracks-track-row__meta,
+.mytracks-track-row.is-active .mytracks-track-row__detail {
+  color: var(--text-secondary);
+}
+
+.mytracks-map-pane,
+.mytracks-source-pane,
+.mytracks-list-pane,
+.mytracks-inspector-pane {
+  background: var(--bg-panel);
+  border-color: var(--border-subtle);
+  border-radius: 8px !important;
+}
+
+.mytracks-map-stage .field-map {
+  height: 360px;
+  border-radius: 6px !important;
+}
+
+.mytracks-profile-shell {
+  border-top: 1px solid var(--border-subtle);
+  padding: 0.7rem 0.2rem 0;
+}
+
+.mytracks-profile-chart {
+  color: var(--accent-primary);
+}
+
+.soundscape-filter-toolbar__header,
+.soundscape-data-table__header {
+  padding: 16px 20px;
+}
+
+.soundscape-data-table__scroll {
+  padding-inline: 20px;
+}
+
+.soundscape-data-table thead th {
+  padding: 16px 20px;
+}
+
+.soundscape-data-table tbody td,
+.soundscape-data-table tbody th {
+  padding: 12px 20px;
+}
+
+.soundscape-data-table .ui-button {
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.mytracks-track-row__stamp,
+.mytracks-track-row__meta,
+.mytracks-track-row__detail,
+.mytracks-pane-count,
+.mytracks-map-statusbar,
+.mytracks-profile-shell__meta,
+.soundscape-filter-toolbar__count,
+.soundscape-data-table td:nth-child(4),
+.mytracks-inspector-facts dd {
+  font-variant-numeric: tabular-nums;
+}
+
+.mytracks-source-item.is-active {
+  background: var(--bg-selected) !important;
+  border-color: var(--border-focus) !important;
+  color: var(--text-primary);
+}
+
+@media (min-width: 1024px) {
+  .mytracks-home-shell {
+    grid-template-columns: 280px minmax(0, 1fr) 300px;
+    grid-template-rows: auto minmax(0, 1fr);
+    gap: 0.75rem;
+  }
+
+  .mytracks-source-pane { grid-column: 1; grid-row: 1; }
+  .mytracks-list-pane { grid-column: 1; grid-row: 2; }
+  .mytracks-map-pane { grid-column: 2; grid-row: 1; }
+  .soundscape-main-workspace { grid-column: 2; grid-row: 2; min-width: 0; }
+  .mytracks-inspector-pane { grid-column: 3; grid-row: 1 / span 2; min-height: 100%; }
+}
+
+.mytracks-list-pane .module-copy,
+.mytracks-list-empty,
+.mytracks-list-empty__title {
+  color: var(--text-secondary) !important;
+}
+
+.mytracks-list-pane {
+  background: var(--bg-panel) !important;
+  border-color: var(--border-subtle) !important;
+}
+
+.mytracks-list-pane .module-copy,
+.mytracks-list-empty,
+.mytracks-list-empty__title {
+  color: var(--text-primary) !important;
+}
+
+
+
+#fieldnotes-main-content:focus,
+#fieldnotes-main-content:focus-visible,
+.fieldnotes-main:focus,
+.fieldnotes-main:focus-visible,
+.fieldnotes-workspace:focus,
+.fieldnotes-workspace:focus-visible {
+  outline: none !important;
+  box-shadow: none !important;
+  border-color: transparent !important;
 }

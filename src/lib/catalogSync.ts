@@ -63,6 +63,11 @@ export async function listCatalogSessionsRemote(): Promise<CatalogSessionSummary
     throw await parseApiError(response, 'Catalog listing failed.');
   }
 
+  const contentType = response.headers.get('content-type')?.toLocaleLowerCase() ?? '';
+  if (!contentType.includes('application/json')) {
+    return [];
+  }
+
   return (await response.json()) as CatalogSessionSummary[];
 }
 
