@@ -152,8 +152,27 @@ export async function openPrimaryView(page: Page, label: 'Inicio' | 'Salidas' | 
     return;
   }
 
+  const mobileDockButton = page.locator('.mobile-dock:visible .dock-button', { hasText: labelPattern });
+
+  if (await mobileDockButton.count()) {
+    await mobileDockButton.first().click();
+    return;
+  }
+
+  if (label === 'Inicio') {
+    return;
+  }
+
+  if (label === 'Salidas') {
+    await page
+      .locator('.mytracks-mobile-map-card__actions .ui-button', { hasText: /^(Abrir|Crear) salida/i })
+      .first()
+      .click();
+    return;
+  }
+
   await page
-    .locator('.mobile-dock:visible .dock-button', { hasText: labelPattern })
+    .locator('.mytracks-mobile-map-card__actions .ui-button', { hasText: labelPattern })
     .first()
     .click();
 }

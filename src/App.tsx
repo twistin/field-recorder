@@ -246,6 +246,16 @@ interface ProjectArchiveGroup {
   latestStartedAt: string;
 }
 
+interface SessionTimelineGroup {
+  key: string;
+  year: number;
+  month: number;
+  yearLabel: string;
+  monthLabel: string;
+  sessions: UiFieldSession[];
+  latestStartedAt: string;
+}
+
 interface RecordEntry {
   sessionId: string;
   sessionName: string;
@@ -1005,6 +1015,121 @@ function groupSessionsByProject(sessions: UiFieldSession[]): ProjectArchiveGroup
     .sort((left, right) => new Date(right.latestStartedAt).getTime() - new Date(left.latestStartedAt).getTime());
 }
 
+function buildSessionTimelineGroups(sessions: UiFieldSession[]): SessionTimelineGroup[] {
+  const groups = new Map<string, SessionTimelineGroup>();
+
+  sessions.forEach((session) => {
+    const startedAtDate = new Date(session.startedAt);
+    const year = startedAtDate.getFullYear();
+    const month = startedAtDate.getMonth();
+    const key = `${year}-${String(month + 1).padStart(2, '0')}`;
+    const existing = groups.get(key);
+
+    if (existing) {
+      existing.sessions.push(session);
+      if (new Date(session.startedAt).getTime() > new Date(existing.latestStartedAt).getTime()) {
+        existing.latestStartedAt = session.startedAt;
+      }
+      return;
+    }
+
+    groups.set(key, {
+      key,
+      year,
+      month,
+      yearLabel: format(startedAtDate, 'yyyy', { locale: es }),
+      monthLabel: format(startedAtDate, 'LLLL', { locale: es }),
+      sessions: [session],
+      latestStartedAt: session.startedAt,
+    });
+  });
+
+  return Array.from(groups.values())
+    .map((group) => ({
+      ...group,
+      sessions: [...group.sessions].sort(
+        (left, right) => new Date(right.startedAt).getTime() - new Date(left.startedAt).getTime(),
+      ),
+    }))
+    .sort((left, right) => new Date(right.latestStartedAt).getTime() - new Date(left.latestStartedAt).getTime());
+}
+
+function buildSessionActivityProfileSeries(session: UiFieldSession | null): number[] {
+  if (!session || session.points.length === 0) {
+    return [0.1, 0.35, 0.22, 0.45, 0.28, 0.58, 0.26];
+  }
+
+  const sortedPoints = [...session.points].sort(
+    (left, right) => new Date(left.createdAt).getTime() - new Date(right.createdAt).getTime(),
+  );
+
+  return sortedPoints.map((point, index) => {
+    const photoWeight = point.photos.length * 0.42;
+    const linkedAudioWeight = session.audioTakes.filter((take) => take.associatedPointId === point.id).length * 0.58;
+    const accuracyWeight = point.gps.accuracy ? Math.max(0.14, (40 - Math.min(point.gps.accuracy, 40)) / 40) : 0.18;
+    const tagWeight = Math.min(0.36, point.tags.length * 0.08);
+    return 0.16 + index * 0.03 + photoWeight + linkedAudioWeight + accuracyWeight + tagWeight;
+  });
+}
+
+function buildSparklinePath(values: number[], width: number, height: number, padding = 10): string {
+  if (values.length === 0) {
+    return '';
+  }
+
+  const maxValue = Math.max(...values, 1);
+  const minValue = Math.min(...values, 0);
+  const innerWidth = Math.max(1, width - padding * 2);
+  const innerHeight = Math.max(1, height - padding * 2);
+
+  return values
+    .map((value, index) => {
+      const x = padding + (values.length === 1 ? innerWidth / 2 : (innerWidth * index) / (values.length - 1));
+      const normalized = maxValue === minValue ? 0.5 : (value - minValue) / (maxValue - minValue);
+      const y = height - padding - normalized * innerHeight;
+      return `${index === 0 ? 'M' : 'L'} ${x.toFixed(2)} ${y.toFixed(2)}`;
+    })
+    .join(' ');
+}
+
+function buildSparklineAreaPath(values: number[], width: number, height: number, padding = 10): string {
+  const linePath = buildSparklinePath(values, width, height, padding);
+  if (!linePath) {
+    return '';
+  }
+
+  const innerWidth = Math.max(1, width - padding * 2);
+  const firstX = values.length === 1 ? padding + innerWidth / 2 : padding;
+  const lastX = values.length === 1 ? padding + innerWidth / 2 : width - padding;
+  const baseline = height - padding;
+  return `${linePath} L ${lastX.toFixed(2)} ${baseline.toFixed(2)} L ${firstX.toFixed(2)} ${baseline.toFixed(2)} Z`;
+}
+
+function estimateSessionSpanLabel(session: UiFieldSession): string {
+  const sortedPoints = [...session.points].sort(
+    (left, right) => new Date(left.createdAt).getTime() - new Date(right.createdAt).getTime(),
+  );
+  const latestPointDate = sortedPoints[sortedPoints.length - 1]
+    ? new Date(sortedPoints[sortedPoints.length - 1].createdAt)
+    : null;
+  const endDate = session.endedAt ? new Date(session.endedAt) : latestPointDate;
+  const startDate = new Date(session.startedAt);
+
+  if (!endDate || Number.isNaN(endDate.getTime())) {
+    return 'Sin tramo calculable';
+  }
+
+  const minutes = Math.max(1, Math.round((endDate.getTime() - startDate.getTime()) / 60_000));
+  const hours = Math.floor(minutes / 60);
+  const remainingMinutes = minutes % 60;
+
+  if (hours === 0) {
+    return `${minutes} min`;
+  }
+
+  return `${hours} h ${String(remainingMinutes).padStart(2, '0')} min`;
+}
+
 function flattenSessionRecords(sessions: UiFieldSession[]): RecordEntry[] {
   return sessions
     .flatMap((session) =>
@@ -1289,6 +1414,83 @@ function AppNavigationPanels({
   );
 }
 
+function DesktopWorkspaceToolbar({
+  eyebrow,
+  title,
+  description,
+  badgeItems,
+  actions,
+  className = '',
+}: {
+  eyebrow: string;
+  title: string;
+  description: string;
+  badgeItems: React.ReactNode[];
+  actions: React.ReactNode;
+  className?: string;
+}) {
+  const prefersReducedMotion = useReducedMotion();
+
+  return (
+    <Card
+      as={motion.header}
+      variant="panel"
+      border="subtle"
+      className={`workspace-toolbar ${className}`.trim()}
+      {...getSurfaceEnterMotion(prefersReducedMotion)}
+    >
+      <div className="workspace-toolbar__copy">
+        <p className="eyebrow">{eyebrow}</p>
+        <h1 className="display-heading workspace-toolbar__title">{title}</h1>
+        <p className="module-copy workspace-toolbar__description">{description}</p>
+      </div>
+
+      <div className="workspace-toolbar__side">
+        <ul className="workspace-toolbar__meta" aria-label="Estado rápido de la vista actual">
+          {badgeItems.map((item, index) => (
+            <li key={`${eyebrow}-${index}`}>{item}</li>
+          ))}
+        </ul>
+        <div className="workspace-toolbar__actions">{actions}</div>
+      </div>
+    </Card>
+  );
+}
+
+function HomeActivityProfile({
+  session,
+}: {
+  session: UiFieldSession | null;
+}) {
+  const series = buildSessionActivityProfileSeries(session);
+  const width = 720;
+  const height = 190;
+  const linePath = buildSparklinePath(series, width, height, 12);
+  const areaPath = buildSparklineAreaPath(series, width, height, 12);
+
+  return (
+    <div className="mytracks-profile-shell" aria-label="Perfil de actividad de la salida">
+      <div className="mytracks-profile-shell__header">
+        <p className="eyebrow">Perfil</p>
+        <div className="mytracks-profile-shell__meta">
+          <span>{session ? `${session.points.length} puntos` : 'Sin puntos'}</span>
+          <span>{session ? estimateSessionSpanLabel(session) : 'Sin tramo'}</span>
+        </div>
+      </div>
+      <svg viewBox={`0 0 ${width} ${height}`} className="mytracks-profile-chart" role="img" aria-label="Gráfica de actividad">
+        <defs>
+          <linearGradient id="mytracks-profile-fill" x1="0%" x2="0%" y1="0%" y2="100%">
+            <stop offset="0%" stopColor="rgba(47, 120, 211, 0.32)" />
+            <stop offset="100%" stopColor="rgba(47, 120, 211, 0.04)" />
+          </linearGradient>
+        </defs>
+        <path d={areaPath} fill="url(#mytracks-profile-fill)" />
+        <path d={linePath} fill="none" stroke="currentColor" strokeWidth="3" strokeLinejoin="round" strokeLinecap="round" />
+      </svg>
+    </div>
+  );
+}
+
 function ShellHeader({
   currentViewLabel,
   supportText,
@@ -1364,6 +1566,7 @@ export default function App() {
   const [captureWorkspace, setCaptureWorkspace] = useState<'map' | 'points'>('map');
   const [captureSupportTab, setCaptureSupportTab] = useState<CaptureSupportTab>('map');
   const [archiveWorkspace, setArchiveWorkspace] = useState<'session' | 'media' | 'record'>('session');
+  const [homeTimelineKey, setHomeTimelineKey] = useState<string | null>(null);
   const [homeMediaFilter, setHomeMediaFilter] = useState<HomeMediaFilter>('all');
   const [homeSecondaryTab, setHomeSecondaryTab] = useState<HomeSecondaryTab>('work');
   const [isNavDrawerOpen, setIsNavDrawerOpen] = useState(false);
@@ -1510,6 +1713,36 @@ export default function App() {
   const recordPoint =
     recordSession?.points.find((point) => point.id === recordPointId) ??
     (fallbackRecord && recordSession?.id === fallbackRecord.sessionId ? fallbackRecord.point : recordSession?.points[0] ?? null);
+  const recentSessions = sessions.slice(0, 5);
+  const sessionTimelineGroups = buildSessionTimelineGroups(recentSessions);
+  const homeFocusSession = recordSession ?? activeSession ?? recentSessions[0] ?? null;
+  const homeFocusPoint = homeFocusSession
+    ? homeFocusSession.id === recordSession?.id
+      ? recordPoint ?? homeFocusSession.points[0] ?? null
+      : [...homeFocusSession.points].sort(
+          (left, right) => new Date(right.createdAt).getTime() - new Date(left.createdAt).getTime(),
+        )[0] ?? null
+    : null;
+  const homeFocusMapPoints = homeFocusSession ? buildSessionMapPoints(homeFocusSession.points) : [];
+  const homeFocusTimelineKey = homeFocusSession ? `${new Date(homeFocusSession.startedAt).getFullYear()}-${String(new Date(homeFocusSession.startedAt).getMonth() + 1).padStart(2, '0')}` : null;
+  const homeVisibleTimelineKey =
+    homeTimelineKey && sessionTimelineGroups.some((group) => group.key === homeTimelineKey)
+      ? homeTimelineKey
+      : homeFocusTimelineKey ?? sessionTimelineGroups[0]?.key ?? null;
+  const homeVisibleTimelineGroup =
+    sessionTimelineGroups.find((group) => group.key === homeVisibleTimelineKey) ?? sessionTimelineGroups[0] ?? null;
+  const homeLibrarySessions = homeVisibleTimelineGroup?.sessions ?? recentSessions.slice(0, 8);
+  const homeSourceYears = Array.from(
+    sessionTimelineGroups.reduce((map, group) => {
+      const existing = map.get(group.yearLabel);
+      if (existing) {
+        existing.push(group);
+        return map;
+      }
+      map.set(group.yearLabel, [group]);
+      return map;
+    }, new Map<string, SessionTimelineGroup[]>()),
+  );
   const draftPointCoordinates = resolvePointCoordinates(pointDraft, currentGps);
   const draftPointLabel = pointDraft.placeName.trim() || detectedPlace?.placeName || 'Punto preparado';
   const captureFormFilledCount = [
@@ -1845,6 +2078,21 @@ export default function App() {
       setSelectedArchiveProjectKey('all');
     }
   }, [archiveProjectGroups, selectedArchiveProjectKey]);
+
+  useEffect(() => {
+    if (sessionTimelineGroups.length === 0) {
+      if (homeTimelineKey != null) {
+        setHomeTimelineKey(null);
+      }
+      return;
+    }
+
+    if (homeTimelineKey && sessionTimelineGroups.some((group) => group.key === homeTimelineKey)) {
+      return;
+    }
+
+    setHomeTimelineKey(homeFocusTimelineKey ?? sessionTimelineGroups[0].key);
+  }, [homeFocusTimelineKey, homeTimelineKey, sessionTimelineGroups]);
 
   useEffect(() => {
     if (preferredProjectName || !latestKnownProjectName) {
@@ -3678,6 +3926,25 @@ export default function App() {
     setView('export');
   }
 
+  function selectHomeReferenceSession(sessionId: string) {
+    const session = sessionsRef.current.find((entry) => entry.id === sessionId);
+    if (!session) {
+      return;
+    }
+
+    const latestPoint = [...session.points].sort(
+      (left, right) => new Date(right.createdAt).getTime() - new Date(left.createdAt).getTime(),
+    )[0];
+
+    setRecordSessionId(session.id);
+    setRecordPointId(latestPoint?.id ?? null);
+
+    if (session.status === 'active') {
+      setActiveSessionId(session.id);
+      setSelectedPointId(latestPoint?.id ?? null);
+    }
+  }
+
   function focusArchiveSession(sessionId: string, workspace: 'session' | 'media' = 'session') {
     const session = sessionsRef.current.find((entry) => entry.id === sessionId);
     if (!session) {
@@ -3882,7 +4149,6 @@ export default function App() {
   const activeSessionPhotoCount = activeSession
     ? activeSession.points.reduce((count, point) => count + point.photos.length, 0)
     : 0;
-  const recentSessions = sessions.slice(0, 5);
   const recentPhotoLibraryItems = allRecords
     .flatMap((record) =>
       record.point.photos
@@ -4114,6 +4380,7 @@ export default function App() {
         : 'No hay tomas H6 recientes para revisar en el resumen.';
   const viewportMode = getViewportMode(viewportWidth);
   const isMobileViewport = viewportMode === 'mobile';
+  const isDesktopWorkspaceViewport = !isMobileViewport && viewportWidth >= 980;
   const isCompactHomeLayout = viewportWidth < 980;
   const isCompactSessionLayout = viewportWidth < 980;
   const isCompactCaptureLayout = viewportWidth < 1120;
@@ -4745,7 +5012,7 @@ export default function App() {
   ];
   const isCatalogApiUnavailable = catalogApiStatus === 'unavailable';
   const showSidebar = true;
-  const showMobileDock = isMobileViewport;
+  const showMobileDock = isMobileViewport && view !== 'home';
   const showShellHeader = !(isMobileViewport && view === 'home');
   const mobileHomeRecentSessions = recentSessions.slice(0, 3);
   const mobileHomeHeroFacts = homeCommandFacts.slice(0, 3);
@@ -4779,29 +5046,6 @@ export default function App() {
       detail: weatherStatus === 'ready' ? 'Sincronizado' : weatherMessage,
     },
   ];
-  const captureReadinessItems = [
-    {
-      label: 'Lugar',
-      value: pointDraft.placeName.trim() || detectedPlace?.placeName || 'Pendiente',
-      ready: Boolean(pointDraft.placeName.trim() || detectedPlace?.placeName),
-    },
-    {
-      label: 'Notas',
-      value: pointDraft.notes.trim() ? 'Anotadas' : 'Vacías',
-      ready: Boolean(pointDraft.notes.trim()),
-    },
-    {
-      label: 'Fotos',
-      value: draftPhotos.length > 0 ? `${draftPhotos.length} adjuntas` : 'Sin fotos',
-      ready: draftPhotos.length > 0,
-    },
-    {
-      label: 'IA',
-      value: draftSoundscapeClassification?.summary || 'Sin escucha',
-      ready: Boolean(draftSoundscapeClassification),
-    },
-  ];
-  const captureReadinessLabel = `${captureReadinessItems.filter((item) => item.ready).length}/${captureReadinessItems.length} capas listas`;
   const canRefreshDetectedPlace = isOnline && Boolean(draftPointCoordinates);
   const canRefreshWeather = isOnline && Boolean(draftPointCoordinates);
   const recordBadge = recordPoint ? resolveSoundscapeBadge(recordPoint) : null;
@@ -5919,10 +6163,10 @@ export default function App() {
           <div className="archive-browser-shell archive-browser-shell--desktop">
             <div className="archive-browser-intro archive-browser-intro--desktop">
               <div className="archive-browser-intro__copy">
-                <p className="eyebrow">Salidas</p>
-                <h3 className="display-heading text-2xl">Abrir salida</h3>
+                <p className="eyebrow">Biblioteca</p>
+                <h3 className="display-heading text-2xl">Salidas</h3>
                 <p className="module-copy text-sm">
-                  Elige la salida y luego baja a registros, biblioteca o ficha final.
+                  Selecciona una salida para revisar registros, fotos, audio y ficha final desde el mismo espacio.
                 </p>
               </div>
 
@@ -5934,9 +6178,7 @@ export default function App() {
               </div>
             </div>
 
-            <p className="archive-browser-panel__selection">
-              Mostrando todas las salidas visibles.
-            </p>
+            <p className="archive-browser-panel__selection">Todas las salidas visibles.</p>
 
             <section className="archive-session-browser" aria-labelledby="archive-session-browser-title">
               <SectionHeader
@@ -6117,7 +6359,7 @@ export default function App() {
           <div className="panel surface-level--panel surface-emphasis--panel surface-border--default archive-workspace-panel archive-workspace-panel--desktop panel-tone panel-tone--sky">
             <div className="archive-workspace-panel__header">
               <div className="archive-workspace-panel__copy">
-                <p className="eyebrow">Mesa de revisión</p>
+                <p className="eyebrow">Inspector de salida</p>
                 <h3 className="display-heading text-4xl">{recordSession.name}</h3>
                 <p className="module-copy text-sm">{archiveWorkspaceDescription}</p>
               </div>
@@ -6372,9 +6614,9 @@ export default function App() {
       <div className="archive-session-workspace">
         <div className="panel surface-level--panel surface-emphasis--panel surface-border--default archive-records-panel panel-tone panel-tone--sky">
           <div className="archive-session-intro">
-            <div className="archive-session-intro__copy">
-              <p className="eyebrow">Salida abierta</p>
-              <h3 className="display-heading text-3xl">Registros listos para revisar</h3>
+              <div className="archive-session-intro__copy">
+              <p className="eyebrow">Lista de registros</p>
+              <h3 className="display-heading text-3xl">Registros de la salida</h3>
               <p className="module-copy text-sm">
                 {recordSessionPoints.length > 0
                   ? recordPoint
@@ -6504,10 +6746,10 @@ export default function App() {
         <div className="panel surface-level--panel surface-emphasis--panel surface-border--default archive-media-overview-panel panel-tone panel-tone--amber">
           <div className="archive-media-overview">
             <div className="archive-media-overview__copy">
-              <p className="eyebrow">Biblioteca visible</p>
-              <h3 className="display-heading text-3xl">Fotos y audio sin perder la salida de vista</h3>
+              <p className="eyebrow">Biblioteca multimedia</p>
+              <h3 className="display-heading text-3xl">Fotos y audio de la salida</h3>
               <p className="module-copy text-sm">
-                Recorre imágenes y tomas H6 sin abrir todavía la ficha completa del registro.
+                Recorre imágenes y tomas H6 sin salir de la salida seleccionada.
               </p>
             </div>
 
@@ -6762,7 +7004,7 @@ export default function App() {
           <div className="archive-record-shell">
             <div className="archive-record-shell__intro">
               <div className="archive-record-shell__copy">
-                <p className="eyebrow">Registro seleccionado</p>
+                <p className="eyebrow">Inspector de registro</p>
                 <h3 className="display-heading text-4xl">{recordPoint.placeName}</h3>
                 <p className="module-copy text-sm">
                   {recordPoint.notes
@@ -7029,6 +7271,424 @@ export default function App() {
     );
   }
 
+  function renderMyTracksDesktopHome() {
+    return (
+      <section className="mytracks-home-shell" aria-label="Biblioteca principal de salidas">
+        <div className="panel surface-level--panel surface-emphasis--preview surface-border--subtle mytracks-source-pane">
+          <div className="mytracks-pane-header">
+            <p className="eyebrow">Fuente</p>
+            <h2 className="mytracks-pane-title">Library</h2>
+          </div>
+
+          <div className="mytracks-source-groups">
+            <section className="mytracks-source-group">
+              <p className="mytracks-source-group__label">Time Line</p>
+              {homeSourceYears.length > 0 ? (
+                <ul className="mytracks-source-group__list">
+                  {homeSourceYears.map(([year, groups]) => (
+                    <li key={year} className="mytracks-source-year">
+                      <p className="mytracks-source-year__label">{year}</p>
+                      <ul className="mytracks-source-year__months">
+                        {groups.map((group) => (
+                          <li key={group.key}>
+                            <button
+                              type="button"
+                              onClick={() => setHomeTimelineKey(group.key)}
+                              className={`mytracks-source-item ${homeVisibleTimelineKey === group.key ? 'is-active' : ''}`}
+                            >
+                              <span>{group.monthLabel}</span>
+                              <small>{group.sessions.length}</small>
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="mytracks-empty-copy">Todavía no hay salidas en la biblioteca.</p>
+              )}
+            </section>
+          </div>
+        </div>
+
+        <div className="panel surface-level--panel surface-emphasis--preview surface-border--subtle mytracks-list-pane">
+          <div className="mytracks-pane-header mytracks-pane-header--list">
+            <div>
+              <p className="eyebrow">Salidas</p>
+              <h2 className="mytracks-pane-title">
+                {homeVisibleTimelineGroup
+                  ? `${homeVisibleTimelineGroup.yearLabel}-${homeVisibleTimelineGroup.monthLabel}`
+                  : 'Recientes'}
+              </h2>
+            </div>
+            <span className="mytracks-pane-count">{homeLibrarySessions.length} salidas</span>
+          </div>
+
+          {homeLibrarySessions.length > 0 ? (
+            <div className="mytracks-track-list" role="list" aria-label="Lista de salidas">
+              {homeLibrarySessions.map((session) => (
+                <button
+                  key={session.id}
+                  type="button"
+                  onClick={() => selectHomeReferenceSession(session.id)}
+                  className={`mytracks-track-row ${homeFocusSession?.id === session.id ? 'is-active' : ''}`}
+                >
+                  <span className="mytracks-track-row__stamp">{formatDateTime(session.startedAt, 'dd.MM.yy · HH:mm')}</span>
+                  <strong className="mytracks-track-row__title">{session.name}</strong>
+                  <span className="mytracks-track-row__meta">
+                    {estimateSessionSpanLabel(session)} · {session.points.length} puntos
+                  </span>
+                  <span className="mytracks-track-row__detail">
+                    {session.region || 'Sin zona'} · {session.audioTakes.length} H6 · {session.points.reduce((count, point) => count + point.photos.length, 0)} fotos
+                  </span>
+                </button>
+              ))}
+            </div>
+          ) : (
+            <div className="mytracks-list-empty">
+              <p className="mytracks-list-empty__title">Empieza por una salida</p>
+              <p className="module-copy text-sm">Cuando abras la primera salida, este listado se comportará como la biblioteca central de `myTracks`.</p>
+              <Button
+                variant="secondary"
+                onClick={() => setView('session')}
+                leadingIcon={<MapPinned className="h-4 w-4" />}
+              >
+                Abrir salidas
+              </Button>
+            </div>
+          )}
+        </div>
+
+        <div className="panel surface-level--panel surface-emphasis--panel surface-border--subtle mytracks-map-pane">
+          <div className="mytracks-map-toolbar">
+            <div className="mytracks-map-toolbar__group">
+              <button type="button" className="mytracks-map-pill">OpenStreetMap</button>
+              <button type="button" className="mytracks-map-pill is-muted">
+                {homeFocusSession ? `${homeFocusSession.points.length} puntos` : `${activityClusters.length} zonas`}
+              </button>
+            </div>
+            <label className="mytracks-searchbox">
+              <Search className="h-4 w-4" />
+              <input
+                value={dashboardQuery}
+                onChange={(event) => setDashboardQuery(event.target.value)}
+                placeholder="Buscar salida o punto"
+              />
+            </label>
+          </div>
+
+          <div className="mytracks-map-stage">
+            {homeFocusSession && homeFocusMapPoints.length > 0 ? (
+              <SessionMap
+                points={homeFocusMapPoints}
+                selectedPointId={homeFocusPoint?.id ?? null}
+                onSelectPoint={(pointId) => {
+                  setRecordSessionId(homeFocusSession.id);
+                  setRecordPointId(pointId);
+                  if (homeFocusSession.status === 'active') {
+                    setSelectedPointId(pointId);
+                  }
+                }}
+              />
+            ) : (
+              <FieldActivityMap
+                clusters={activityClusters}
+                currentLocation={
+                  currentGps
+                    ? {
+                        lat: currentGps.lat,
+                        lon: currentGps.lon,
+                        label: 'Posición actual',
+                      }
+                    : null
+                }
+              />
+            )}
+          </div>
+
+          <div className="mytracks-map-statusbar">
+            <span>
+              {homeFocusPoint
+                ? `${homeFocusPoint.gps.lat.toFixed(5)}, ${homeFocusPoint.gps.lon.toFixed(5)}`
+                : 'Selecciona una salida para ver su trazado'}
+            </span>
+            <span>
+              {homeFocusSession
+                ? `${homeFocusSession.points.length} puntos · ${homeFocusSession.audioTakes.length} H6 · ${homeFocusSession.points.reduce((count, point) => count + point.photos.length, 0)} fotos`
+                : `${allRecords.length} registros visibles`}
+            </span>
+          </div>
+
+          <HomeActivityProfile session={homeFocusSession} />
+        </div>
+
+        <div className="panel surface-level--panel surface-emphasis--preview surface-border--subtle mytracks-inspector-pane">
+          <div className="mytracks-inspector-toolbar">
+            <span className="mytracks-inspector-toolbar__item">i</span>
+            <span className="mytracks-inspector-toolbar__item">📷</span>
+            <span className="mytracks-inspector-toolbar__item">🏷</span>
+          </div>
+
+          <section className="mytracks-inspector-section">
+            <p className="eyebrow">Salida</p>
+            <h3 className="mytracks-inspector-title">{homeFocusSession?.name ?? 'Sin salida seleccionada'}</h3>
+            <dl className="mytracks-inspector-facts">
+              <div>
+                <dt>Fecha</dt>
+                <dd>{homeFocusSession ? formatDateTime(homeFocusSession.startedAt, 'dd.MM.yy · HH:mm') : 'n/d'}</dd>
+              </div>
+              <div>
+                <dt>Zona</dt>
+                <dd>{homeFocusSession?.region || 'Sin zona'}</dd>
+              </div>
+              <div>
+                <dt>Estado</dt>
+                <dd>{homeFocusSession?.status === 'active' ? 'Activa' : 'Cerrada'}</dd>
+              </div>
+              <div>
+                <dt>Material</dt>
+                <dd>
+                  {homeFocusSession
+                    ? `${homeFocusSession.points.length} puntos · ${homeFocusSession.audioTakes.length} H6`
+                    : 'Sin material'}
+                </dd>
+              </div>
+            </dl>
+          </section>
+
+          <section className="mytracks-inspector-section">
+            <p className="eyebrow">Punto</p>
+            <h3 className="mytracks-inspector-title mytracks-inspector-title--small">
+              {homeFocusPoint?.placeName ?? 'Sin punto seleccionado'}
+            </h3>
+            <dl className="mytracks-inspector-facts">
+              <div>
+                <dt>Hora</dt>
+                <dd>{homeFocusPoint ? formatDateTime(homeFocusPoint.createdAt, 'dd.MM.yy · HH:mm:ss') : 'n/d'}</dd>
+              </div>
+              <div>
+                <dt>GPS</dt>
+                <dd>{homeFocusPoint?.gps.accuracy ? `${Math.round(homeFocusPoint.gps.accuracy)} m` : 'Sin precisión'}</dd>
+              </div>
+              <div>
+                <dt>Clima</dt>
+                <dd>{homeFocusPoint?.observedWeather || homeFocusPoint?.automaticWeather?.summary || 'Sin dato'}</dd>
+              </div>
+              <div>
+                <dt>Notas</dt>
+                <dd>{homeFocusPoint?.notes || 'Sin notas'}</dd>
+              </div>
+            </dl>
+          </section>
+
+          <div className="mytracks-inspector-actions">
+            <Button
+              variant="secondary"
+              onClick={() => homeFocusSession ? openSessionWorkspace(homeFocusSession.id) : setView('session')}
+              leadingIcon={<MapPinned className="h-4 w-4" />}
+            >
+              Abrir salida
+            </Button>
+            <Button
+              variant="ghost"
+              onClick={() => homeFocusSession && homeFocusPoint ? openRecordView(homeFocusSession.id, homeFocusPoint.id) : setView('export')}
+              leadingIcon={<History className="h-4 w-4" />}
+            >
+              Inspector
+            </Button>
+          </div>
+        </div>
+      </section>
+    );
+  }
+
+  function renderMyTracksMobileHomeMap() {
+    return (
+      <Card
+        as={motion.header}
+        key="home-mobile-map"
+        variant="panel"
+        tone="sky"
+        className="mytracks-mobile-map-card"
+        aria-labelledby="dashboard-home-title"
+        aria-describedby="dashboard-home-description"
+        {...surfaceEnterMotion}
+      >
+        <div className="mytracks-mobile-map-card__toolbar">
+          <div className="mytracks-mobile-map-card__chips">
+            <Badge variant="muted">Library</Badge>
+            <Badge variant={homeFocusSession ? 'default' : 'muted'}>
+              {homeFocusSession ? homeFocusSession.name : 'Sin salida'}
+            </Badge>
+          </div>
+          <IconButton
+            label={isSunMode ? 'Activar modo noche' : 'Activar modo sol'}
+            onClick={() => setDisplayMode(isSunMode ? 'night' : 'sun')}
+            className="mytracks-mobile-map-card__mode-toggle"
+          >
+            {isSunMode ? <MoonStar className="h-4 w-4" /> : <SunMedium className="h-4 w-4" />}
+          </IconButton>
+        </div>
+
+        <div className="mytracks-mobile-map-card__stage">
+          {homeFocusSession && homeFocusMapPoints.length > 0 ? (
+            <SessionMap
+              points={homeFocusMapPoints}
+              selectedPointId={homeFocusPoint?.id ?? null}
+              onSelectPoint={(pointId) => {
+                setRecordSessionId(homeFocusSession.id);
+                setRecordPointId(pointId);
+                if (homeFocusSession.status === 'active') {
+                  setSelectedPointId(pointId);
+                }
+              }}
+            />
+          ) : (
+            <FieldActivityMap
+              clusters={activityClusters}
+              currentLocation={
+                currentGps
+                  ? {
+                      lat: currentGps.lat,
+                      lon: currentGps.lon,
+                      label: 'Posición actual',
+                    }
+                  : null
+              }
+            />
+          )}
+        </div>
+
+        <div className="mytracks-mobile-map-card__overlay">
+          <div className="mytracks-mobile-map-card__copy">
+            <p className="eyebrow">{homeFocusSession ? 'Salida' : 'Biblioteca'}</p>
+            <h1 id="dashboard-home-title" className="mytracks-mobile-map-card__title">
+              {homeFocusSession ? homeFocusSession.name : 'Mapa de salidas'}
+            </h1>
+            <p id="dashboard-home-description" className="mytracks-mobile-map-card__summary">
+              {homeFocusPoint
+                ? `${homeFocusPoint.placeName} · ${formatDateTime(homeFocusPoint.createdAt, 'HH:mm')} · ${homeFocusPoint.observedWeather || homeFocusPoint.automaticWeather?.summary || 'Sin clima'}`
+                : 'Explora las salidas desde el mapa y baja al archivo sólo cuando haga falta.'}
+            </p>
+          </div>
+
+          <dl className="mytracks-mobile-map-card__stats">
+            <div>
+              <dt>Puntos</dt>
+              <dd>{homeFocusSession ? homeFocusSession.points.length : recentSessions.length}</dd>
+            </div>
+            <div>
+              <dt>Fotos</dt>
+              <dd>{homeFocusSession ? homeFocusSession.points.reduce((count, point) => count + point.photos.length, 0) : totalPhotoCount}</dd>
+            </div>
+            <div>
+              <dt>H6</dt>
+              <dd>{homeFocusSession ? homeFocusSession.audioTakes.length : totalAudioTakeCount}</dd>
+            </div>
+          </dl>
+
+          <div className="mytracks-mobile-map-card__actions">
+            <Button
+              variant="primary"
+              onClick={() => homeFocusSession ? openSessionWorkspace(homeFocusSession.id) : setView('session')}
+              leadingIcon={<MapPinned className="h-4 w-4" />}
+            >
+              {homeFocusSession ? 'Abrir salida' : 'Crear salida'}
+            </Button>
+            <Button
+              variant="secondary"
+              onClick={() => setView(activeSession ? 'point' : 'session')}
+              leadingIcon={<Mic className="h-4 w-4" />}
+            >
+              Captura
+            </Button>
+            <Button
+              variant="ghost"
+              onClick={() => setView('export')}
+              leadingIcon={<History className="h-4 w-4" />}
+            >
+              Archivo
+            </Button>
+          </div>
+        </div>
+      </Card>
+    );
+  }
+
+  function renderMyTracksMobileHomeIndex() {
+    return (
+      <Card
+        as="section"
+        variant="panel"
+        tone="sky"
+        border="strong"
+        className="mytracks-mobile-index"
+        aria-labelledby="home-mobile-activity-title"
+      >
+        <div className="mytracks-mobile-index__header">
+          <p className="eyebrow">{activeSession ? 'Actividad' : 'Biblioteca reciente'}</p>
+          <h2 id="home-mobile-activity-title" className="mytracks-mobile-index__title">
+            {activeSession ? 'Puntos recientes' : 'Salidas'}
+          </h2>
+          <p className="mytracks-mobile-index__copy">
+            {activeSession
+              ? 'Una lista corta para reabrir el último punto o seguir capturando.'
+              : 'Índice reciente de salidas; el mapa queda arriba como puerta de entrada.'}
+          </p>
+        </div>
+
+        {activeSession ? (
+          latestActivePoints.length > 0 ? (
+            <StructuredList className="mytracks-mobile-index__list">
+              {latestActivePoints.map((point) => (
+                <li key={point.id}>
+                  <ListRow
+                    dense
+                    onClick={() => openRecordView(activeSession.id, point.id)}
+                    title={point.placeName}
+                    meta={`${formatDateTime(point.createdAt, 'd MMM · HH:mm')} · ${point.observedWeather || point.soundscapeClassification?.summary || 'Sin resumen'}`}
+                    stats={[
+                      `${point.photos.length} fotos`,
+                      `${activeSession.audioTakes.filter((take) => take.associatedPointId === point.id).length} H6`,
+                    ]}
+                    actionLabel="Abrir"
+                  />
+                </li>
+              ))}
+            </StructuredList>
+          ) : (
+            <div className="home-mobile-empty">
+              <p className="home-mobile-empty__title">Salida abierta, sin puntos</p>
+              <p className="module-copy text-sm">Empieza la captura y el índice se llenará con los últimos registros.</p>
+            </div>
+          )
+        ) : homeLibrarySessions.length > 0 ? (
+          <StructuredList className="mytracks-mobile-index__list">
+            {homeLibrarySessions.slice(0, 4).map((session) => (
+              <li key={session.id}>
+                <ListRow
+                  dense
+                  onClick={() => selectHomeReferenceSession(session.id)}
+                  eyebrow={session.status === 'active' ? 'Activa' : 'Cerrada'}
+                  title={session.name}
+                  meta={`${session.region || 'Sin zona'} · ${estimateSessionSpanLabel(session)}`}
+                  stats={[`${session.points.length} puntos`, `${session.audioTakes.length} H6`]}
+                  actionLabel="Ver"
+                />
+              </li>
+            ))}
+          </StructuredList>
+        ) : (
+          <div className="home-mobile-empty">
+            <p className="home-mobile-empty__title">Empieza por una salida</p>
+            <p className="module-copy text-sm">La primera salida aparecerá aquí como índice reciente.</p>
+          </div>
+        )}
+      </Card>
+    );
+  }
+
   return (
     <MotionConfig reducedMotion="user">
       <div className="field-shell fieldnotes-shell">
@@ -7062,7 +7722,9 @@ export default function App() {
         ))}
       </datalist>
 
-      <div className={`fieldnotes-app ${showShellHeader ? '' : 'fieldnotes-app--home-mobile'}`.trim()}>
+      <div
+        className={`fieldnotes-app ${showShellHeader ? '' : 'fieldnotes-app--home-mobile'} ${isDesktopWorkspaceViewport ? 'fieldnotes-app--desktop-native' : ''}`.trim()}
+      >
         {showShellHeader ? (
           <ShellHeader
             currentViewLabel={currentViewLabel}
@@ -7158,7 +7820,7 @@ export default function App() {
           </>
         ) : null}
 
-        <div className="fieldnotes-shell-body">
+        <div className={`fieldnotes-shell-body ${isDesktopWorkspaceViewport ? 'fieldnotes-shell-body--desktop-native' : ''}`.trim()}>
           {showSidebar ? (
             <aside className="fieldnotes-sidebar" aria-label="Panel lateral">
               <AppNavigationPanels
@@ -7169,198 +7831,111 @@ export default function App() {
             </aside>
           ) : null}
 
-          <div className="fieldnotes-workspace">
+          <div className={`fieldnotes-workspace ${isDesktopWorkspaceViewport ? 'fieldnotes-workspace--desktop-native' : ''}`.trim()}>
           <div className="fieldnotes-contextbar">
-          {view === 'home' ? (
+          {view === 'home' && isMobileViewport ? (
+            renderMyTracksMobileHomeMap()
+          ) : view === 'home' ? (
             <Card
               as={motion.header}
-              key="home-topbar"
-              variant="hero"
-              tone="sky"
-              className={`home-topbar ${isMobileViewport ? 'home-topbar--mobile' : ''}`.trim()}
-              aria-labelledby="dashboard-home-title"
-              aria-describedby="dashboard-home-description"
+              key="home-commandbar"
+              variant="panel"
+              className="mytracks-home-commandbar"
               {...surfaceEnterMotion}
             >
-              {isMobileViewport ? (
-                <div className="home-mobile-hero">
-                  <div className="home-mobile-hero__chrome">
-                    <div className="home-mobile-hero__headline">
-                      <p className="eyebrow">Bitacora de hoy</p>
-                      <Badge variant={activeSession ? 'default' : 'muted'}>
-                        {activeSession ? 'Salida activa' : 'Sin salida'}
-                      </Badge>
-                    </div>
+              <div className="mytracks-home-commandbar__copy">
+                <div className="mytracks-home-commandbar__headline">
+                  <p className="eyebrow">Biblioteca de campo</p>
+                  <Badge variant={activeSession ? 'default' : 'muted'}>
+                    {activeSession ? 'Salida activa' : 'Sin salida'}
+                  </Badge>
+                </div>
+                <h1 className="mytracks-home-commandbar__title">
+                  {activeSession ? activeSession.name : 'Library'}
+                </h1>
+                <p className="module-copy text-sm">
+                  {activeSession
+                    ? `${activeSession.points.length} registro${activeSession.points.length === 1 ? '' : 's'} abiertos en la sesión actual.`
+                    : 'Mapa, listado e inspector en una sola mesa de trabajo.'}
+                </p>
+              </div>
 
-                    <IconButton
-                      label={isSunMode ? 'Activar modo noche' : 'Activar modo sol'}
-                      onClick={() => setDisplayMode(isSunMode ? 'night' : 'sun')}
-                      className="home-mobile-hero__mode-toggle"
-                    >
+              <div className="mytracks-home-commandbar__actions">
+                <div className="mytracks-home-commandbar__meta">
+                  <Badge key="online" variant={isOnline ? 'default' : 'offline'}>
+                    {isOnline ? 'En línea' : 'Offline'}
+                  </Badge>
+                  <Badge key="storage" variant="muted">{storageSummary}</Badge>
+                  <Badge key="focus" variant="muted">
+                    {activeSession ? `${activeSession.points.length} registros` : `${recentSessions.length} salidas`}
+                  </Badge>
+                </div>
+                <div className="mytracks-home-commandbar__buttons">
+                  <Button
+                    variant="secondary"
+                    onClick={() => setView(activeSession ? 'point' : 'session')}
+                    leadingIcon={<Mic className="h-4 w-4" />}
+                  >
+                    {activeSession ? 'Nuevo punto' : 'Abrir salidas'}
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    onClick={() => setView('export')}
+                    leadingIcon={<History className="h-4 w-4" />}
+                  >
+                    Archivo
+                  </Button>
+                  <button
+                    type="button"
+                    onClick={() => setDisplayMode(isSunMode ? 'night' : 'sun')}
+                    className={`mode-toggle ${isSunMode ? 'is-sun' : ''}`}
+                  >
+                    <span className="mode-toggle__icon">
                       {isSunMode ? <MoonStar className="h-4 w-4" /> : <SunMedium className="h-4 w-4" />}
-                    </IconButton>
-                  </div>
-
-                  <div className="home-mobile-hero__title-block">
-                    <h1 id="dashboard-home-title" className="display-heading home-topbar__title">
-                      {homeLauncherTitle}
-                    </h1>
-                    <p id="dashboard-home-description" className="home-mobile-hero__summary">
-                      {activeSession
-                        ? 'Captura, ubicacion y archivo quedan al alcance del pulgar, sin paneles laterales ni ruido de dashboard.'
-                        : 'Crea una salida en menos de un minuto. Nombre, zona y equipo primero; todo lo demas despues.'}
-                    </p>
-                  </div>
-
-                  <div className="home-mobile-hero__badges" aria-label="Estado rapido del inicio">
-                    <Badge variant={isOnline ? 'default' : 'offline'}>
-                      {isOnline ? 'En linea' : 'Offline'}
-                    </Badge>
-                    <Badge variant="muted">{storageSummary}</Badge>
-                    <Badge variant="muted">{homeOperationalContext}</Badge>
-                  </div>
-
-                  <dl className="home-mobile-hero__facts" aria-label="Contexto principal de la jornada">
-                    {mobileHomeHeroFacts.map((fact) => (
-                      <div key={fact.label} className="home-mobile-hero__fact">
-                        <dt>{fact.label}</dt>
-                        <dd>
-                          <strong>{fact.value}</strong>
-                          <span>{fact.detail}</span>
-                        </dd>
-                      </div>
-                    ))}
-                  </dl>
-
-                  <div className="home-mobile-hero__actions" role="group" aria-label="Acciones principales del inicio">
-                    <Button
-                      variant="primary"
-                      onClick={() => setView(activeSession ? 'point' : 'session')}
-                      className="home-topbar__primary-action"
-                      leadingIcon={<Mic className="h-4 w-4" />}
-                    >
-                      {homePrimaryActionLabel}
-                    </Button>
-                    <div className="home-mobile-hero__support-row">
-                      <Button
-                        variant="secondary"
-                        onClick={() => activeSession ? openSessionWorkspace(activeSession.id) : setView('session')}
-                        leadingIcon={<MapPinned className="h-4 w-4" />}
-                      >
-                        {homeSessionActionLabel}
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        onClick={() => setView('export')}
-                        leadingIcon={<History className="h-4 w-4" />}
-                      >
-                        {homeArchiveActionLabel}
-                      </Button>
-                    </div>
-                  </div>
+                    </span>
+                    {isSunMode ? 'Modo noche' : 'Modo sol'}
+                  </button>
                 </div>
-              ) : (
-                <div className="home-topbar__masthead">
-                  <div className="home-topbar__brand">
-                    <div className="home-topbar__eyebrow-row">
-                      <p className="eyebrow">Bitacora de hoy</p>
-                      <Badge variant={activeSession ? 'default' : 'muted'}>
-                        {activeSession ? 'Salida activa' : 'Sin salida activa'}
-                      </Badge>
-                    </div>
-                    <h1 id="dashboard-home-title" className="display-heading home-topbar__title">{homeLauncherTitle}</h1>
-                    <p id="dashboard-home-description" className="module-copy text-sm md:text-base">
-                      {homeLauncherCopy}
-                    </p>
-                    <p className="home-topbar__context-line">{homeOperationalContext}</p>
-
-                    <div className="home-command-meta" aria-label="Contexto principal de la jornada">
-                      {homeCommandFacts.map((fact) => (
-                        <article key={fact.label} className="home-command-meta__item">
-                          <p className="home-command-meta__label">{fact.label}</p>
-                          <p className="home-command-meta__value">{fact.value}</p>
-                          <p className="home-command-meta__detail">{fact.detail}</p>
-                        </article>
-                      ))}
-                    </div>
-
-                    {renderActiveRoutePlanCard('home')}
-
-                    <div className="home-topbar__actions" role="group" aria-label="Acciones principales del inicio">
-                      <Button
-                        variant="primary"
-                        onClick={() => setView(activeSession ? 'point' : 'session')}
-                        className="home-topbar__primary-action"
-                        leadingIcon={<Mic className="h-4 w-4" />}
-                      >
-                        {homePrimaryActionLabel}
-                      </Button>
-                      <div className="home-topbar__support-actions">
-                        <Button
-                          variant="secondary"
-                          onClick={() => activeSession ? openSessionWorkspace(activeSession.id) : setView('session')}
-                          leadingIcon={<MapPinned className="h-4 w-4" />}
-                        >
-                          {homeSessionActionLabel}
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          onClick={() => setView('export')}
-                          leadingIcon={<History className="h-4 w-4" />}
-                        >
-                          {homeArchiveActionLabel}
-                        </Button>
-                      </div>
-                    </div>
-                  </div>
-
-                  <aside className="home-command-aside" aria-label="Estado operativo breve">
-                    <div className="home-topbar__controls">
-                      <ul className="status-inline-group" aria-label="Estado rápido del resumen">
-                        <li>
-                          <Badge variant={isOnline ? 'default' : 'offline'}>
-                            {isOnline ? 'En línea' : 'Offline'}
-                          </Badge>
-                        </li>
-                        <li>
-                          <Badge variant="muted">{storageSummary}</Badge>
-                        </li>
-                      </ul>
-                      <div className="utility-inline-group">
-                        <button
-                          type="button"
-                          onClick={() => setDisplayMode(isSunMode ? 'night' : 'sun')}
-                          className={`mode-toggle ${isSunMode ? 'is-sun' : ''}`}
-                        >
-                          <span className="mode-toggle__icon">
-                            {isSunMode ? <MoonStar className="h-4 w-4" /> : <SunMedium className="h-4 w-4" />}
-                          </span>
-                          {isSunMode ? 'Modo noche' : 'Modo sol'}
-                        </button>
-                      </div>
-                    </div>
-
-                    <div className="home-command-aside__body">
-                      <p className="eyebrow home-command-aside__eyebrow">Estado operativo</p>
-                      <p className="home-command-aside__title">
-                        {activeSession
-                          ? 'La jornada ya está abierta y lista para seguir capturando.'
-                          : 'Prepara la salida en menos de un minuto y deja la captura limpia.'}
-                      </p>
-                      <ul className="home-command-status-list">
-                        {homeStatusItems.map((item) => (
-                          <li key={item.id} className="home-command-status-list__item">
-                            <span className="home-command-status-list__label">{item.label}</span>
-                            <strong className="home-command-status-list__value">{item.value}</strong>
-                            <span className="home-command-status-list__detail">{item.detail}</span>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  </aside>
-                </div>
-              )}
+              </div>
             </Card>
+          ) : isDesktopWorkspaceViewport ? (
+            <DesktopWorkspaceToolbar
+              eyebrow={currentViewLabel}
+              title={currentViewTitle}
+              description={currentViewDescription}
+              badgeItems={[
+                <Badge key="online" variant={isOnline ? 'default' : 'offline'}>
+                  {isOnline ? 'En línea' : 'Offline'}
+                </Badge>,
+                <Badge key="storage" variant="muted">{storageSummary}</Badge>,
+                <Badge key="view" variant="muted">
+                  {view === 'session'
+                    ? `${recentSessions.length} salidas`
+                    : view === 'point'
+                      ? activeSession
+                        ? `${activeSession.points.length} registros`
+                        : 'Sin salida activa'
+                      : `${visibleArchiveSessions.length} visibles`}
+                </Badge>,
+              ]}
+              actions={
+                <>
+                  <Button variant="ghost" onClick={() => setView('home')} leadingIcon={<House className="h-4 w-4" />}>
+                    Inicio
+                  </Button>
+                  <button
+                    type="button"
+                    onClick={() => setDisplayMode(isSunMode ? 'night' : 'sun')}
+                    className={`mode-toggle ${isSunMode ? 'is-sun' : ''}`}
+                  >
+                    <span className="mode-toggle__icon">
+                      {isSunMode ? <MoonStar className="h-4 w-4" /> : <SunMedium className="h-4 w-4" />}
+                    </span>
+                    {isSunMode ? 'Modo noche' : 'Modo sol'}
+                  </button>
+                </>
+              }
+            />
           ) : (
             <Card
               as={motion.header}
@@ -7479,407 +8054,7 @@ export default function App() {
                 className={`layout-home layout-home--focused ${isMobileViewport ? 'home-mobile-layout' : ''}`.trim()}
                 {...viewTransitionMotion}
               >
-                {isMobileViewport ? (
-                  <>
-                    <section className="home-mobile-shortcuts" aria-label="Moverse rápido">
-                      {homeWorkflowCards.map((card) => {
-                        const ShortcutIcon = card.icon;
-
-                        return (
-                          <button
-                            key={card.title}
-                            type="button"
-                            onClick={card.onClick}
-                            className={`home-mobile-shortcut ${card.featured ? 'is-featured' : ''}`}
-                          >
-                            <span className="home-mobile-shortcut__icon" aria-hidden="true">
-                              <ShortcutIcon className="h-4 w-4" />
-                            </span>
-                            <span className="home-mobile-shortcut__body">
-                              <span className="home-mobile-shortcut__eyebrow">{card.eyebrow}</span>
-                              <strong className="home-mobile-shortcut__title">{card.title}</strong>
-                              <span className="home-mobile-shortcut__status">{card.status}</span>
-                            </span>
-                            <span className="home-mobile-shortcut__cta">{card.cta}</span>
-                          </button>
-                        );
-                      })}
-                    </section>
-
-                    {renderActiveRoutePlanCard('home')}
-
-                    <Card
-                      as="section"
-                      variant="panel"
-                      tone="sky"
-                      border="strong"
-                      className="home-mobile-panel home-mobile-panel--activity"
-                      aria-labelledby="home-mobile-activity-title"
-                    >
-                      <div className="home-mobile-panel__header">
-                        <p className="eyebrow">{activeSession ? 'Actividad' : 'Salidas recientes'}</p>
-                        <h2 id="home-mobile-activity-title" className="display-heading home-mobile-panel__title">
-                          {activeSession ? 'Ultimos registros' : 'Retoma sin buscar'}
-                        </h2>
-                        <p className="home-mobile-panel__copy">
-                          {activeSession
-                            ? 'Abre un punto o sigue capturando. Todo lo reciente queda en una sola lista.'
-                            : recentSessions.length > 0
-                              ? 'Las ultimas salidas quedan visibles con nombre, zona y progreso.'
-                              : 'Cuando abras la primera salida, aqui apareceran los accesos rapidos para volver al campo.'}
-                        </p>
-                      </div>
-
-                      {activeSession ? (
-                        latestActivePoints.length > 0 ? (
-                          <StructuredList className="home-mobile-panel__list">
-                            {latestActivePoints.map((point) => {
-                              const hasLinkedAudio =
-                                activeSession.audioTakes.some((take) => take.associatedPointId === point.id) ?? false;
-
-                              return (
-                                <li key={point.id}>
-                                  <ListRow
-                                    dense
-                                    onClick={() => openRecordView(activeSession.id, point.id)}
-                                    title={point.placeName}
-                                    meta={`${formatDateTime(point.createdAt, "d MMM · HH:mm")} · ${point.soundscapeClassification?.summary || point.observedWeather || 'Sin resumen'}`}
-                                    stats={[
-                                      `${point.photos.length} foto${point.photos.length === 1 ? '' : 's'}`,
-                                      hasLinkedAudio ? 'H6 asociado' : 'Sin H6',
-                                    ]}
-                                    actionLabel="Abrir"
-                                  />
-                                </li>
-                              );
-                            })}
-                          </StructuredList>
-                        ) : (
-                          <div className="home-mobile-empty">
-                            <p className="display-heading home-mobile-empty__title">Salida abierta, sin registros</p>
-                            <p className="module-copy text-sm">
-                              Entra en captura y guarda el primer punto. El archivo empezará a ordenarse solo.
-                            </p>
-                            <Button
-                              variant="secondary"
-                              onClick={() => setView('point')}
-                              leadingIcon={<Mic className="h-4 w-4" />}
-                            >
-                              Ir a captura
-                            </Button>
-                          </div>
-                        )
-                      ) : mobileHomeRecentSessions.length > 0 ? (
-                        <StructuredList className="home-mobile-panel__list">
-                          {mobileHomeRecentSessions.map((session) => (
-                            <li key={session.id}>
-                              <ListRow
-                                dense
-                                onClick={() => openSessionWorkspace(session.id)}
-                                eyebrow={session.status === 'active' ? 'Activa ahora' : 'Salida cerrada'}
-                                title={session.name}
-                                meta={`${session.region || 'sin zona definida'} · ${session.points.length} registros`}
-                                stats={[`${session.points.length} registros`, `${session.audioTakes.length} H6`]}
-                                actionLabel="Abrir"
-                              />
-                            </li>
-                          ))}
-                        </StructuredList>
-                      ) : (
-                        <div className="home-mobile-empty">
-                          <p className="display-heading home-mobile-empty__title">Empieza por una salida</p>
-                          <p className="module-copy text-sm">
-                            Nombre, zona y equipo. Eso basta para arrancar desde el iPhone sin cargar la interfaz.
-                          </p>
-                          <Button
-                            variant="secondary"
-                            onClick={() => setView('session')}
-                            leadingIcon={<MapPinned className="h-4 w-4" />}
-                          >
-                            Preparar salida
-                          </Button>
-                        </div>
-                      )}
-                    </Card>
-
-                    <Card
-                      as="section"
-                      variant="panel"
-                      tone="amber"
-                      border="strong"
-                      className="home-mobile-panel home-mobile-panel--status"
-                      aria-labelledby="home-mobile-status-title"
-                    >
-                      <div className="home-mobile-panel__header">
-                        <p className="eyebrow">Estado operativo</p>
-                        <h2 id="home-mobile-status-title" className="display-heading home-mobile-panel__title">
-                          {activeSession ? 'Senal, lugar y respaldo' : 'Comprueba antes de salir'}
-                        </h2>
-                        <p className="home-mobile-panel__copy">
-                          {activeSession
-                            ? 'GPS, lugar detectado y sincronizacion en una sola lectura rapida.'
-                            : 'La salida puede abrirse en cuanto tengas el contexto minimo y el almacenamiento listo.'}
-                        </p>
-                      </div>
-
-                      <dl className="home-mobile-status-list">
-                        {homeStatusItems.map((item) => (
-                          <div key={item.id} className="home-mobile-status-list__item">
-                            <dt>{item.label}</dt>
-                            <dd>
-                              <strong>{item.value}</strong>
-                              <span>{item.detail}</span>
-                            </dd>
-                          </div>
-                        ))}
-                      </dl>
-                    </Card>
-                  </>
-                ) : (
-                  <>
-                    <div className="home-desktop-shell">
-                      <Card
-                        as="section"
-                        variant="panel"
-                        tone="sky"
-                        border="strong"
-                        className="home-session-overview home-desktop-activity"
-                        aria-labelledby="home-session-overview-title"
-                        aria-describedby={activeSession ? 'home-recent-records-description' : 'home-session-overview-description'}
-                      >
-                        <SectionHeader
-                          eyebrow={activeSession ? 'Salida en curso' : 'Retomar o empezar'}
-                          titleId="home-session-overview-title"
-                          descriptionId={activeSession ? 'home-recent-records-description' : 'home-session-overview-description'}
-                          title={activeSession ? 'Actividad reciente' : 'Retomar una salida'}
-                          description={
-                            activeSession
-                              ? homeRecentRecordsDescription
-                              : recentSessions.length > 0
-                                ? 'Acceso directo a las últimas salidas sin entrar todavía en archivo.'
-                                : 'Crea una salida nueva y deja la captura lista sin pasar por un dashboard lleno de ruido.'
-                          }
-                          actionLabel={activeSession ? 'Ir a captura' : 'Preparar salida'}
-                          onAction={() => setView(activeSession ? 'point' : 'session')}
-                        />
-
-                        {activeSession ? (
-                          <>
-                            <div className="home-session-overview__summaryline home-desktop-activity__summaryline" aria-label="Resumen compacto de la salida actual">
-                              {homeSessionSummaryItems.map((item) => (
-                                <div key={item.label} className="home-session-overview__summarystat">
-                                  <span>{item.label}</span>
-                                  <strong>{item.value}</strong>
-                                </div>
-                              ))}
-                            </div>
-
-                            {renderActiveRoutePlanCard('home')}
-
-                            {latestActivePoints.length > 0 ? (
-                              <section
-                                className="home-session-overview__records"
-                                aria-labelledby="home-recent-records-title"
-                                aria-describedby="home-recent-records-description"
-                              >
-                                <p id="home-recent-records-title" className="sr-only">Últimos registros</p>
-                                <StructuredList>
-                                  {latestActivePoints.map((point) => {
-                                    const hasLinkedAudio =
-                                      activeSession.audioTakes.some((take) => take.associatedPointId === point.id) ?? false;
-
-                                    return (
-                                      <li key={point.id}>
-                                        <ListRow
-                                          dense
-                                          onClick={() => openRecordView(activeSession.id, point.id)}
-                                          title={point.placeName}
-                                          meta={
-                                            <>
-                                              {formatDateTime(point.createdAt, "d MMM · HH:mm")} ·{' '}
-                                              {point.soundscapeClassification?.summary || point.observedWeather || 'Sin resumen'}
-                                            </>
-                                          }
-                                          stats={[
-                                            `${point.photos.length} foto${point.photos.length === 1 ? '' : 's'}`,
-                                            hasLinkedAudio ? 'H6 asociado' : 'Sin H6',
-                                          ]}
-                                          actionLabel="Abrir"
-                                        />
-                                      </li>
-                                    );
-                                  })}
-                                </StructuredList>
-                              </section>
-                            ) : (
-                              <EmptyState
-                                eyebrow="Salida"
-                                title="La salida está abierta, pero aún no hay registros"
-                                description="Entra en captura y guarda el primer punto. Después el archivo y la revisión ya tendrán contexto real."
-                                icon={<Mic className="h-5 w-5" />}
-                                action={
-                                  <Button variant="secondary" onClick={() => setView('point')}>
-                                    Ir a captura
-                                  </Button>
-                                }
-                                compact
-                              />
-                            )}
-
-                            <div className="home-session-overview__footer">
-                              <Button
-                                variant="secondary"
-                                onClick={() => setView('point')}
-                                leadingIcon={<Mic className="h-4 w-4" />}
-                              >
-                                Registrar punto
-                              </Button>
-                              <Button
-                                variant="ghost"
-                                onClick={() => setView('export')}
-                                leadingIcon={<History className="h-4 w-4" />}
-                              >
-                                Abrir archivo
-                              </Button>
-                            </div>
-                          </>
-                        ) : recentSessions.length > 0 ? (
-                          <section
-                            className="home-session-overview__records"
-                            aria-labelledby="home-session-restarts-title"
-                          >
-                            <div className="home-session-overview__recent-restarts-header">
-                              <p id="home-session-restarts-title" className="eyebrow">Salidas recientes</p>
-                              <p className="module-copy text-sm">
-                                Últimas salidas visibles para volver al campo o entrar al archivo sin buscar.
-                              </p>
-                            </div>
-                            <StructuredList>
-                              {recentSessions.slice(0, 4).map((session) => (
-                                <li key={session.id}>
-                                  <ListRow
-                                    dense
-                                    onClick={() => openSessionWorkspace(session.id)}
-                                    eyebrow={session.status === 'active' ? 'Activa ahora' : 'Salida cerrada'}
-                                    title={session.name}
-                                    meta={`${session.region || 'sin zona definida'} · ${session.points.length} registros`}
-                                    stats={[`${session.points.length} registros`, `${session.audioTakes.length} H6`]}
-                                    actionLabel="Abrir"
-                                  />
-                                </li>
-                              ))}
-                            </StructuredList>
-                          </section>
-                        ) : (
-                          <div className="home-session-overview__empty-shell">
-                            <EmptyState
-                              eyebrow="Salida"
-                              title="Prepara una salida antes de capturar"
-                              description="Cuando abras una salida, esta vista se quedará con el contexto operativo y lo último que hayas registrado."
-                              icon={<MapPinned className="h-5 w-5" />}
-                              action={
-                                <Button variant="secondary" onClick={() => setView('session')}>
-                                  Preparar salida
-                                </Button>
-                              }
-                              compact
-                            />
-                          </div>
-                        )}
-                      </Card>
-
-                      <div className="home-desktop-sidecar">
-                        <Card
-                          as="section"
-                          variant="panel"
-                          tone="amber"
-                          border="strong"
-                          className="home-desktop-actions"
-                          aria-labelledby="home-desktop-actions-title"
-                        >
-                          <div className="panel-heading">
-                            <p className="eyebrow">Flujo principal</p>
-                            <h2 id="home-desktop-actions-title" className="display-heading text-3xl">Qué hacer ahora</h2>
-                            <p className="module-copy text-sm">
-                              Tres accesos claros: abrir salida, registrar y revisar archivo.
-                            </p>
-                          </div>
-
-                          <div className="home-desktop-action-list">
-                            {homeWorkflowCards.map((card) => {
-                              const ActionIcon = card.icon;
-
-                              return (
-                                <button
-                                  key={card.title}
-                                  type="button"
-                                  onClick={card.onClick}
-                                  className={`home-desktop-action-card ${card.featured ? 'is-featured' : ''}`}
-                                >
-                                  <span className="home-desktop-action-card__icon" aria-hidden="true">
-                                    <ActionIcon className="h-4 w-4" />
-                                  </span>
-                                  <span className="home-desktop-action-card__body">
-                                    <span className="home-desktop-action-card__eyebrow">{card.eyebrow}</span>
-                                    <strong className="home-desktop-action-card__title">{card.title}</strong>
-                                    <span className="module-copy text-sm">{card.description}</span>
-                                    <span className="home-desktop-action-card__meta">{card.status}</span>
-                                  </span>
-                                  <span className="home-desktop-action-card__cta">{card.cta}</span>
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </Card>
-
-                        <Card
-                          as="section"
-                          variant="panel"
-                          tone="mint"
-                          border="strong"
-                          className="home-desktop-status"
-                          aria-labelledby="home-desktop-status-title"
-                        >
-                          <div className="panel-heading">
-                            <p className="eyebrow">Lectura rápida</p>
-                            <h2 id="home-desktop-status-title" className="display-heading text-3xl">
-                              {activeSession ? 'Contexto de jornada' : 'Antes de salir'}
-                            </h2>
-                            <p className="module-copy text-sm">
-                              {activeSession
-                                ? 'Señal, sincronización y archivo resueltos de un vistazo.'
-                                : 'Sólo lo necesario para arrancar sin abrir cuatro paneles antes de pisar campo.'}
-                            </p>
-                          </div>
-
-                          <dl className="home-desktop-quickread">
-                            {homeQuickReadItems.map((item) => (
-                              <div key={item.id} className="home-desktop-quickread__item">
-                                <dt>{item.label}</dt>
-                                <dd>
-                                  <strong>{item.value}</strong>
-                                  <span>{item.detail}</span>
-                                </dd>
-                              </div>
-                            ))}
-                          </dl>
-
-                          <dl className="home-desktop-status-list">
-                            {homeStatusItems.map((item) => (
-                              <div key={item.id} className="home-desktop-status-list__item">
-                                <dt>{item.label}</dt>
-                                <dd>
-                                  <strong>{item.value}</strong>
-                                  <span>{item.detail}</span>
-                                </dd>
-                              </div>
-                            ))}
-                          </dl>
-                        </Card>
-                      </div>
-                    </div>
-                  </>
-                )}
+                {isMobileViewport ? renderMyTracksMobileHomeIndex() : renderMyTracksDesktopHome()}
               </motion.section>
             ) : null}
 
@@ -8612,7 +8787,7 @@ export default function App() {
                         }
                       >
                         <div className="capture-mobile-hero__header">
-                          <p className="eyebrow eyebrow-inverse">Registro activo</p>
+                          <p className="eyebrow eyebrow-inverse">Captura</p>
                           <h3 className="display-heading text-3xl panel-primary-title">{activeSessionCaptureHeading}</h3>
                           <p className="module-copy text-sm">
                             {activeSession.region || 'zona sin definir'} · {formatDateTime(activeSession.startedAt, "d MMM · HH:mm")}
@@ -8930,7 +9105,7 @@ export default function App() {
                   ) : (
                     <>
                       <div
-                        className="panel surface-level--panel surface-emphasis--hero surface-border--strong panel-primary log-summary-card panel-tone panel-tone--sky"
+                        className="panel surface-level--panel surface-emphasis--hero surface-border--strong panel-primary log-summary-card panel-tone panel-tone--sky capture-desktop-shell"
                         aria-busy={
                           isQuickCapturing ||
                           soundscapeStatus === 'listening' ||
@@ -8989,69 +9164,50 @@ export default function App() {
                           </div>
                         ) : null}
 
-                        <div className="capture-command-shell">
-                          <div className="capture-command-main">
-                            <div className="capture-command-intro">
-                              <div className="capture-command-intro__copy">
-                                <p className="eyebrow eyebrow-inverse">Paso 1 · Contexto automático</p>
-                                <h4 className="capture-command-intro__title">La captura queda lista con el mínimo de fricción.</h4>
-                                <p className="module-copy text-sm">
-                                  Quédate sólo con los ajustes manuales que falten. El lugar, el clima y el estado del punto se leen desde aquí sin enterrar la acción principal.
-                                </p>
-                              </div>
-
-                              <ul className="capture-context-facts" aria-label="Lectura inmediata del punto">
-                                <li className="capture-context-facts__item">
-                                  <span className="capture-context-facts__label">Hora</span>
-                                  <strong className="capture-context-facts__value">{captureTimeLabel}</strong>
-                                  <span className="capture-context-facts__detail">{captureDateLabel}</span>
-                                </li>
-                                <li className="capture-context-facts__item">
-                                  <span className="capture-context-facts__label">GPS</span>
-                                  <strong className="capture-context-facts__value">{gpsAccuracyLabel}</strong>
-                                  <span className="capture-context-facts__detail">{gpsLabel}</span>
-                                </li>
-                                <li className="capture-context-facts__item">
-                                  <span className="capture-context-facts__label">Lugar</span>
-                                  <strong className="capture-context-facts__value">{livePlaceLabel}</strong>
-                                  <span className="capture-context-facts__detail">{locationMessage || locationStatusLabel}</span>
-                                </li>
-                                <li className="capture-context-facts__item">
-                                  <span className="capture-context-facts__label">Clima</span>
-                                  <strong className="capture-context-facts__value">{liveClimateLabel}</strong>
-                                  <span className="capture-context-facts__detail">{weatherSnapshot?.details || weatherMessage}</span>
-                                </li>
-                              </ul>
+                        <div className="capture-desktop-shell__body">
+                          <section className="capture-desktop-brief" aria-label="Contexto automático del registro">
+                            <div className="capture-command-intro__copy">
+                              <p className="eyebrow eyebrow-inverse">Contexto</p>
+                              <h4 className="capture-command-intro__title">La app rellena el contexto base del punto.</h4>
+                              <p className="module-copy text-sm">
+                                Hora, GPS, lugar y clima se leen aquí. Sólo corriges a mano lo que la app no haya podido resolver.
+                              </p>
                             </div>
+
+                            <ul className="capture-context-facts capture-desktop-facts" aria-label="Lectura inmediata del punto">
+                              <li className="capture-context-facts__item">
+                                <span className="capture-context-facts__label">Hora</span>
+                                <strong className="capture-context-facts__value">{captureTimeLabel}</strong>
+                                <span className="capture-context-facts__detail">{captureDateLabel}</span>
+                              </li>
+                              <li className="capture-context-facts__item">
+                                <span className="capture-context-facts__label">GPS</span>
+                                <strong className="capture-context-facts__value">{gpsAccuracyLabel}</strong>
+                                <span className="capture-context-facts__detail">{gpsLabel}</span>
+                              </li>
+                              <li className="capture-context-facts__item">
+                                <span className="capture-context-facts__label">Lugar</span>
+                                <strong className="capture-context-facts__value">{livePlaceLabel}</strong>
+                                <span className="capture-context-facts__detail">{locationMessage || locationStatusLabel}</span>
+                              </li>
+                              <li className="capture-context-facts__item">
+                                <span className="capture-context-facts__label">Clima</span>
+                                <strong className="capture-context-facts__value">{liveClimateLabel}</strong>
+                                <span className="capture-context-facts__detail">{weatherSnapshot?.details || weatherMessage}</span>
+                              </li>
+                            </ul>
 
                             <SummaryStrip
                               compact
-                              className="capture-status-summary"
+                              className="capture-status-summary capture-desktop-summary"
                               ariaLabel="Estado automático de captura"
                               items={captureStatusSummaryItems}
                             />
+                          </section>
 
-                            <div className="capture-readiness-strip" aria-label="Preparación del registro">
-                              <div className="capture-readiness-strip__header">
-                                <p className="eyebrow eyebrow-inverse">Preparación rápida</p>
-                                <span className="capture-readiness-strip__count">{captureReadinessLabel}</span>
-                              </div>
-                              <ul className="capture-readiness-strip__list">
-                                {captureReadinessItems.map((item) => (
-                                  <li key={item.label}>
-                                    <span className={`capture-readiness-pill ${item.ready ? 'is-ready' : ''}`}>
-                                      <span>{item.label}</span>
-                                      <strong>{item.value}</strong>
-                                    </span>
-                                  </li>
-                                ))}
-                              </ul>
-                            </div>
-                          </div>
-
-                          <aside className="capture-command-actions" aria-label="Acciones principales de captura">
-                            <div className="capture-command-actions__primary">
-                              <p className="eyebrow eyebrow-inverse">Paso 2 · Guardar al instante</p>
+                          <aside className="capture-desktop-command" aria-label="Acciones principales de captura">
+                            <div className="capture-command-actions__primary capture-desktop-command__primary">
+                              <p className="eyebrow eyebrow-inverse">Registrar</p>
                               <button
                                 type="button"
                                 onClick={() => void addQuickPointToSession()}
@@ -9060,12 +9216,12 @@ export default function App() {
                                 aria-busy={isQuickCapturing}
                               >
                                 <Mic className="h-4 w-4" />
-                                {isQuickCapturing ? 'Guardando...' : 'Guardar registro rápido'}
+                                {isQuickCapturing ? 'Guardando...' : 'Nuevo punto'}
                               </button>
                               <p className="module-copy text-sm capture-command-actions__support">{captureQuickSaveSupportCopy}</p>
                             </div>
 
-                            <div className="capture-command-actions__secondary" role="group" aria-label="Acciones rápidas del registro">
+                            <div className="capture-desktop-command__tools" role="group" aria-label="Acciones rápidas del registro">
                               <button
                                 type="button"
                                 onClick={() => void listenAndClassifySoundscape()}
@@ -9088,15 +9244,15 @@ export default function App() {
                                   onChange={handleDraftPhotosInput}
                                 />
                               </label>
+                              <button type="button" onClick={() => void activateGpsAndApplyToDraft()} className="ui-button ui-button-secondary">
+                                <LocateFixed className="h-4 w-4" />
+                                Activar GPS
+                              </button>
                             </div>
 
-                            <div className="capture-maintenance-tools" aria-label="Acciones de mantenimiento del contexto">
-                              <p className="capture-toolbar-label">Actualización manual</p>
+                            <div className="capture-maintenance-tools capture-desktop-command__maintenance" aria-label="Actualización manual del contexto">
+                              <p className="capture-toolbar-label">Actualizar contexto</p>
                               <div className="action-row action-row--compact capture-maintenance-tools__actions">
-                                <button type="button" onClick={() => void activateGpsAndApplyToDraft()} className="ui-button ui-button-ghost">
-                                  <LocateFixed className="h-4 w-4" />
-                                  Activar GPS
-                                </button>
                                 <button
                                   type="button"
                                   onClick={refreshDetectedPlace}
@@ -9123,23 +9279,22 @@ export default function App() {
                         </div>
                       </div>
 
-                      <div className="panel surface-level--panel surface-emphasis--panel surface-border--default log-form-card panel-tone panel-tone--mint">
-                        <div className="panel-heading">
-                          <p className="eyebrow">Datos esenciales</p>
-                          <h3 className="display-heading text-3xl">Lo mínimo para cerrar un buen registro</h3>
-                          <p className="module-copy text-sm">
-                            Ajusta sólo lo que la app no haya resuelto sola. Los campos técnicos viven en avanzado para que la pantalla siga limpia bajo presión.
-                          </p>
-                        </div>
-
-                        <div className="capture-form-intro">
-                          <div className="capture-form-intro__copy">
-                            <p className="eyebrow">Paso 3 · Completar si hace falta</p>
+                      <div className="panel surface-level--panel surface-emphasis--panel surface-border--default log-form-card panel-tone panel-tone--mint capture-desktop-form">
+                        <div className="capture-desktop-form__header">
+                          <div className="panel-heading">
+                            <p className="eyebrow">Detalles</p>
+                            <h3 className="display-heading text-3xl">Completar el registro cuando haga falta</h3>
                             <p className="module-copy text-sm">
-                              Lugar, entorno, referencia H6 y notas. Lo técnico queda plegado para no competir con el guardado.
+                              Ajusta lugar, entorno, referencia H6 y notas. Lo técnico queda plegado para que el guardado siga mandando.
                             </p>
                           </div>
-                          <span className="capture-form-progress">{captureFormProgressLabel}</span>
+
+                          <div className="capture-desktop-form__actionbar">
+                            <span className="capture-form-progress">{captureFormProgressLabel}</span>
+                            <button type="button" onClick={() => void addPointToSession()} className="ui-button ui-button-primary">
+                              Guardar registro completo
+                            </button>
+                          </div>
                         </div>
 
                         <div className="quick-form-grid capture-form-basics">
@@ -9182,18 +9337,6 @@ export default function App() {
                               placeholder="Incidencias, decisiones de microfonía, acceso, observaciones..."
                             />
                           </label>
-                        </div>
-
-                        <div className="action-row capture-form-actions">
-                          <div className="capture-form-actions__copy">
-                            <strong>El guardado completo conserva el contexto automático y tus ajustes manuales.</strong>
-                            <p className="module-copy text-sm">
-                              Úsalo cuando quieras dejar el punto listo para archivo, revisión o asociación con la Zoom H6.
-                            </p>
-                          </div>
-                          <button type="button" onClick={() => void addPointToSession()} className="ui-button ui-button-primary">
-                            Guardar registro completo
-                          </button>
                         </div>
 
                         <details className="manual-details capture-form-advanced">
@@ -9286,64 +9429,49 @@ export default function App() {
                       </div>
 
                       <section
-                        className={`capture-secondary-workspace ${isCompactCaptureLayout ? '' : 'capture-secondary-workspace--expanded'}`}
+                        className="capture-secondary-workspace capture-secondary-workspace--desktop"
                         aria-labelledby="capture-secondary-workspace-title"
                       >
                         <SectionHeader
-                          eyebrow="Herramientas"
+                          eyebrow="Apoyo"
                           titleId="capture-secondary-workspace-title"
-                          title={isCompactCaptureLayout ? 'IA, fotos y exploración' : 'Herramientas de apoyo'}
-                          description={
-                            isCompactCaptureLayout
-                              ? 'En compacto, las herramientas secundarias se alternan en una sola superficie para que la captura siga sintiéndose rápida.'
-                              : 'Mapa, fotos, IA y último registro quedan juntos para consulta y ajustes, pero fuera del bloque principal de guardado.'
-                          }
+                          title="Mapa, fotos, IA y último registro"
+                          description="Todo lo secundario se consulta desde una sola superficie para que la captura no vuelva a sentirse como un dashboard."
                         />
 
-                        {isCompactCaptureLayout ? (
-                          <>
-                            <SegmentedControl
-                              label="Cambiar herramienta secundaria de captura"
-                              value={captureSupportTab}
-                              items={[
-                                { value: 'map', label: 'Mapa' },
-                                { value: 'photos', label: 'Fotos', count: draftPhotos.length },
-                                { value: 'ai', label: 'IA' },
-                                { value: 'record', label: 'Último' },
-                              ]}
-                              onChange={setCaptureSupportTab}
-                              panelIdBase="capture-support"
-                              size="sm"
-                              fill
-                            />
+                        <SegmentedControl
+                          label="Cambiar herramienta secundaria de captura"
+                          value={captureSupportTab}
+                          items={[
+                            { value: 'map', label: 'Mapa' },
+                            { value: 'photos', label: 'Fotos', count: draftPhotos.length },
+                            { value: 'ai', label: 'IA' },
+                            { value: 'record', label: 'Último' },
+                          ]}
+                          onChange={setCaptureSupportTab}
+                          panelIdBase="capture-support"
+                          size="sm"
+                          fill={isCompactCaptureLayout}
+                        />
 
-                            <AnimatePresence initial={false} mode="wait">
-                              <motion.div
-                                key={`capture-support-${captureSupportTab}`}
-                                id={`capture-support-panel-${captureSupportTab}`}
-                                role="tabpanel"
-                                aria-labelledby={`capture-support-tab-${captureSupportTab}`}
-                                className="content-swap-panel content-swap-panel--workspace"
-                                {...contentSwapMotion}
-                              >
-                                {captureSupportTab === 'map'
-                                  ? renderCaptureExplorePanel()
-                                  : captureSupportTab === 'photos'
-                                    ? renderCapturePhotosPanel()
-                                    : captureSupportTab === 'ai'
-                                      ? renderCaptureListenPanel()
-                                      : renderCaptureRecordPreviewPanel()}
-                              </motion.div>
-                            </AnimatePresence>
-                          </>
-                        ) : (
-                          <div className="capture-support-grid">
-                            <div className="capture-support-grid__map">{renderCaptureExplorePanel()}</div>
-                            <div className="capture-support-grid__photos">{renderCapturePhotosPanel()}</div>
-                            <div className="capture-support-grid__ai">{renderCaptureListenPanel()}</div>
-                            <div className="capture-support-grid__record">{renderCaptureRecordPreviewPanel()}</div>
-                          </div>
-                        )}
+                        <AnimatePresence initial={false} mode="wait">
+                          <motion.div
+                            key={`capture-support-${captureSupportTab}`}
+                            id={`capture-support-panel-${captureSupportTab}`}
+                            role="tabpanel"
+                            aria-labelledby={`capture-support-tab-${captureSupportTab}`}
+                            className="content-swap-panel content-swap-panel--workspace"
+                            {...contentSwapMotion}
+                          >
+                            {captureSupportTab === 'map'
+                              ? renderCaptureExplorePanel()
+                              : captureSupportTab === 'photos'
+                                ? renderCapturePhotosPanel()
+                                : captureSupportTab === 'ai'
+                                  ? renderCaptureListenPanel()
+                                  : renderCaptureRecordPreviewPanel()}
+                          </motion.div>
+                        </AnimatePresence>
                       </section>
                     </>
                   )

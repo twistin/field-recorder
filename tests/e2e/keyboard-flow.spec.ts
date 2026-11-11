@@ -20,7 +20,7 @@ test.describe('keyboard flow', () => {
 
     const skipLink = page.getByRole('link', { name: 'Saltar al contenido principal' });
     const mainContent = page.getByRole('main', { name: 'Contenido principal' });
-    const primaryAction = mainContent.getByRole('button', { name: 'Preparar salida', exact: true }).first();
+    const primaryAction = mainContent.getByRole('button', { name: 'Abrir salidas', exact: true }).first();
 
     await page.keyboard.press('Tab');
     await expect(skipLink).toBeFocused();
@@ -69,11 +69,11 @@ test.describe('keyboard flow', () => {
   test.describe('mobile shell', () => {
     test.use({ viewport: { width: 390, height: 844 } });
 
-    test('bottom navigation remains keyboard-activatable', async ({ page }) => {
+  test('mobile home actions remain keyboard-activatable', async ({ page }) => {
       await prepareDeterministicDashboard(page);
 
-      const bottomNav = page.getByRole('navigation', { name: 'Navegación principal móvil' });
-      const archiveButton = bottomNav.getByRole('button', { name: /Archivo/i });
+      const mobileHomeActions = page.locator('.mytracks-mobile-map-card__actions');
+      const archiveButton = mobileHomeActions.getByRole('button', { name: /Archivo/i });
 
       await archiveButton.focus();
       await expect(archiveButton).toBeFocused();

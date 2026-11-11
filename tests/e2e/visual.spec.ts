@@ -112,7 +112,7 @@ test.describe('dashboard visual coverage', () => {
     await seedFieldSessions(page, [ACTIVE_CAPTURE_SESSION]);
     await openPrimaryView(page, 'Captura');
 
-    await expect(page.getByRole('button', { name: 'Guardar registro rápido', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Nuevo punto', exact: true })).toBeVisible();
     await expect(page).toHaveScreenshot('dashboard-capture-desktop.png');
   });
 
