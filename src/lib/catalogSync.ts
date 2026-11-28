@@ -51,6 +51,11 @@ export async function syncSessionToCatalog(session: FieldSession): Promise<Catal
     throw await parseApiError(response, 'Catalog sync failed.');
   }
 
+  const contentType = response.headers.get('content-type')?.toLocaleLowerCase() ?? '';
+  if (contentType.includes('javascript') || contentType.includes('text/html')) {
+    throw new CatalogApiUnavailableError();
+  }
+
   return (await response.json()) as CatalogSyncResult;
 }
 
@@ -75,6 +80,11 @@ export async function fetchCatalogSessionRemote(sessionId: string): Promise<Cata
   const response = await fetch(`/api/catalog/session?id=${encodeURIComponent(sessionId)}`);
   if (!response.ok) {
     throw await parseApiError(response, 'Catalog session fetch failed.');
+  }
+
+  const contentType = response.headers.get('content-type')?.toLocaleLowerCase() ?? '';
+  if (contentType.includes('javascript') || contentType.includes('text/html')) {
+    throw new CatalogApiUnavailableError();
   }
 
   return ((await response.json()) as { session: CatalogSessionPayload }).session;

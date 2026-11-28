@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AudioWaveform,
   CheckCircle2,
@@ -48,6 +48,15 @@ import {
   type SoundscapeFilterState,
 } from './components/SoundscapeFilterToolbar';
 import { SoundscapeDataTable } from './components/SoundscapeDataTable';
+import { AcousticInspectorPlayer, type AcousticInspectorTake } from './components/AcousticInspectorPlayer';
+import { useScreenWakeLock } from './lib/wakeLock';
+import {
+  countReleasableSyncedBlobs,
+  formatStorageBytes,
+  readStorageQuotaEstimate,
+  releaseSyncedSessionBlobs,
+  type StorageQuotaEstimate,
+} from './lib/storageQuota';
 import {
   Badge,
   Button,
@@ -1309,6 +1318,7 @@ function ViewButton({
   compact = false,
   priority = false,
   minimal = false,
+  locked = false,
 }: {
   active: boolean;
   label: string;
@@ -1318,6 +1328,7 @@ function ViewButton({
   compact?: boolean;
   priority?: boolean;
   minimal?: boolean;
+  locked?: boolean;
 }) {
   return (
     <button
@@ -1325,7 +1336,7 @@ function ViewButton({
       onClick={onClick}
       aria-current={active ? 'page' : undefined}
       aria-label={compact || minimal ? `${label}. ${description}` : undefined}
-      className={`dock-button ${active ? 'is-active' : ''} ${compact ? 'is-compact' : ''} ${priority ? 'is-priority' : ''} ${minimal ? 'is-minimal' : ''}`}
+      className={`dock-button ${active ? 'is-active' : ''} ${compact ? 'is-compact' : ''} ${priority ? 'is-priority' : ''} ${minimal ? 'is-minimal' : ''} ${locked ? 'is-muted-locked' : ''}`}
     >
       <span className="dock-button__icon" aria-hidden="true">
         <Icon className="h-4 w-4" />
@@ -1458,6 +1469,7 @@ function AppNavigationPanels({
                 description={item.description}
                 icon={item.icon}
                 minimal
+                locked={item.view === 'point' && item.description === 'Necesita una salida'}
                 onClick={() => {
                   item.onClick();
                   onNavigate?.();
@@ -1699,11 +1711,61 @@ export default function App() {
     searchQuery: '',
   });
   const [selectedSoundscapeTakeIds, setSelectedSoundscapeTakeIds] = useState<string[]>([]);
+  const [inspectedTake, setInspectedTake] = useState<AcousticInspectorTake | null>(null);
+  const [yamnetAnalysis, setYamnetAnalysis] = useState<Record<string, 'pending' | 'error'>>({});
+  const [keepScreenAwake, setKeepScreenAwake] = useState(true);
+  const [storageQuota, setStorageQuota] = useState<StorageQuotaEstimate | null>(null);
+  const [isReleasingSyncedBlobs, setIsReleasingSyncedBlobs] = useState(false);
+  const { supported: isWakeLockSupported, isActive: isWakeLockActive } = useScreenWakeLock(
+    keepScreenAwake && Boolean(activeSessionId) && view === 'point',
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+    void readStorageQuotaEstimate().then((estimate) => {
+      if (!cancelled) {
+        setStorageQuota(estimate);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [sessions]);
+
+  const releasableSyncedBlobs = useMemo(() => countReleasableSyncedBlobs(sessions), [sessions]);
+
+  async function handleReleaseSyncedLocalBlobs() {
+    if (isReleasingSyncedBlobs || releasableSyncedBlobs.totalBytes === 0) return;
+    setIsReleasingSyncedBlobs(true);
+    try {
+      let totalReleasedBytes = 0;
+      let totalReleasedFiles = 0;
+      for (const session of sessionsRef.current) {
+        const result = releaseSyncedSessionBlobs(session);
+        if (result.releasedCount > 0) {
+          await persistSession({ ...session, ...result.session });
+          totalReleasedBytes += result.releasedBytes;
+          totalReleasedFiles += result.releasedCount;
+        }
+      }
+      if (totalReleasedFiles > 0) {
+        announceStatus(
+          `Liberados ${formatStorageBytes(totalReleasedBytes)} (${totalReleasedFiles} copias locales ya respaldadas en nube).`,
+          'success',
+        );
+      }
+    } catch {
+      setAppError('No se pudieron liberar las copias locales sincronizadas.');
+    } finally {
+      setIsReleasingSyncedBlobs(false);
+    }
+  }
 
   const currentGpsRef = useRef<GpsCoordinates | null>(null);
   const sessionsRef = useRef<UiFieldSession[]>([]);
   const draftPhotosRef = useRef<DraftPhoto[]>([]);
   const zoomImportInputRef = useRef<HTMLInputElement | null>(null);
+  const zoomImportFileInputRef = useRef<HTMLInputElement | null>(null);
   const isSyncingPendingMetadataRef = useRef(false);
   const isSyncingCloudSessionIdRef = useRef<string | null>(null);
   const isSyncingCatalogSessionIdRef = useRef<string | null>(null);
@@ -3930,9 +3992,9 @@ export default function App() {
     });
   }
 
-  function openZoomImportPicker(sessionId: string) {
+  function openZoomImportPicker(sessionId: string, source: 'files' | 'folder' = 'folder') {
     setZoomImportTargetSessionId(sessionId);
-    zoomImportInputRef.current?.click();
+    (source === 'files' ? zoomImportFileInputRef : zoomImportInputRef).current?.click();
   }
 
   async function handleZoomImportInput(event: React.ChangeEvent<HTMLInputElement>) {
@@ -3979,7 +4041,7 @@ export default function App() {
       const unmatchedCount = importedTakes.length - linkedCount;
       const ignoredCount = files.length - audioCandidateCount;
       announceStatus(
-        `Importadas ${importedTakes.length} tomas de Zoom H6. ${linkedCount} asociadas, ${unmatchedCount} pendientes.${ignoredCount > 0 ? ` ${ignoredCount} archivos auxiliares ignorados.` : ''}`,
+        `Zoom H6: ${linkedCount} vinculadas a puntos · ${unmatchedCount} pendientes en bandeja.${ignoredCount > 0 ? ` ${ignoredCount} archivos auxiliares ignorados.` : ''}`,
         'success',
       );
       setView('export');
@@ -5054,7 +5116,14 @@ export default function App() {
       label: 'Captura',
       description: activeSession ? 'GPS, fotos y notas' : 'Necesita una salida',
       icon: Mic,
-      onClick: () => setView(activeSession ? 'point' : 'session'),
+      onClick: () => {
+        if (activeSession) {
+          setView('point');
+          return;
+        }
+        announceStatus('Crea o retoma una salida antes de abrir Captura.', 'info');
+        setView('session');
+      },
     },
     {
       view: 'export',
@@ -5908,7 +5977,38 @@ export default function App() {
                 stats={[`${unassignedAudioTakeCount}`]}
               />
             </li>
+            <li>
+              <ListRow
+                dense
+                title="Almacenamiento local"
+                meta={
+                  storageQuota
+                    ? `${formatStorageBytes(storageQuota.usageBytes)} usados de ${formatStorageBytes(storageQuota.quotaBytes)} (${storageQuota.percentUsed}%).`
+                    : 'Uso local en IndexedDB.'
+                }
+                stats={[
+                  releasableSyncedBlobs.totalBytes > 0
+                    ? `${formatStorageBytes(releasableSyncedBlobs.totalBytes)} liberables`
+                    : 'Optimizado',
+                ]}
+              />
+            </li>
           </StructuredList>
+          {releasableSyncedBlobs.totalBytes > 0 ? (
+            <div className="action-row" style={{ marginTop: '0.75rem' }}>
+              <button
+                type="button"
+                className="ui-button ui-button-secondary"
+                disabled={isReleasingSyncedBlobs}
+                aria-busy={isReleasingSyncedBlobs}
+                onClick={() => void handleReleaseSyncedLocalBlobs()}
+              >
+                {isReleasingSyncedBlobs
+                  ? 'Liberando espacio…'
+                  : `Liberar ${formatStorageBytes(releasableSyncedBlobs.totalBytes)} sincronizados`}
+              </button>
+            </div>
+          ) : null}
         </section>
 
         {recentSessions.length > 0 ? (
@@ -6637,6 +6737,30 @@ export default function App() {
                   <Download className="h-4 w-4" />
                   {isExportingSessionId === recordSession.id ? 'Exportando...' : 'Exportar ZIP'}
                 </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void loadExportFieldSessionLib().then(({ exportSessionGeoJson }) => {
+                      exportSessionGeoJson(recordSession);
+                      announceStatus(`GeoJSON exportado para "${recordSession.name}".`, 'success');
+                    });
+                  }}
+                  className="ui-button ui-button-ghost"
+                >
+                  GeoJSON
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void loadExportFieldSessionLib().then(({ exportSessionGpx }) => {
+                      exportSessionGpx(recordSession);
+                      announceStatus(`GPX exportado para "${recordSession.name}".`, 'success');
+                    });
+                  }}
+                  className="ui-button ui-button-ghost"
+                >
+                  GPX
+                </button>
               </div>
 
               <div className="archive-workspace-actions__nav">
@@ -6962,6 +7086,10 @@ export default function App() {
           <UnlinkedZoomTray
             takes={unlinkedZoomTakes}
             sessions={sessions.map((session) => ({ id: session.id, name: session.name }))}
+            currentGps={currentGps}
+            onImport={recordSession ? (source) => openZoomImportPicker(recordSession.id, source) : undefined}
+            isImporting={recordSession ? isImportingSessionId === recordSession.id : false}
+            onOpenInspector={(take) => focusArchiveSession(recordSession?.id ?? take.sessionId ?? '', 'session')}
             onLinkToSession={async (take, targetSessionId) => {
               if (!targetSessionId) {
                 announceStatus('La toma ya está dentro de la salida seleccionada.', 'info');
@@ -7432,7 +7560,49 @@ export default function App() {
     );
   }
 
+  async function analyzeTakeWithYamNet(take: AcousticInspectorTake) {
+    const takeId = take.id;
+    setYamnetAnalysis((current) => ({ ...current, [takeId]: 'pending' }));
+    try {
+      const sourceSession = 'fileName' in take
+        ? sessionsRef.current.find((session) => session.audioTakes.some((entry) => entry.id === take.id))
+        : sessionsRef.current.find((session) => session.id === take.sessionId);
+      const audioTake = 'fileName' in take
+        ? take
+        : sourceSession?.audioTakes.find((entry) => entry.id === take.id);
+      if (!sourceSession || !audioTake?.blob) {
+        throw new Error('Esta toma no tiene audio local disponible para analizar.');
+      }
+
+      const { classifySoundscapeBlob } = await loadSoundscapeClassificationLib();
+      const classification = await classifySoundscapeBlob(audioTake.blob);
+      const pointId = audioTake.associatedPointId;
+      if (!pointId) {
+        throw new Error('Vincula la toma a un punto antes de guardar su clasificación.');
+      }
+      const nextSession: UiFieldSession = {
+        ...sourceSession,
+        points: sourceSession.points.map((point) =>
+          point.id === pointId ? { ...point, soundscapeClassification: classification } : point,
+        ),
+      };
+      await persistSession(nextSession);
+      const refreshedTake = buildSoundscapeTakes([nextSession]).find((entry) => entry.id === takeId);
+      if (refreshedTake) setInspectedTake(refreshedTake);
+      setYamnetAnalysis((current) => {
+        const next = { ...current };
+        delete next[takeId];
+        return next;
+      });
+      announceStatus('Clasificación YAMNet guardada en la salida local.', 'success');
+    } catch (error) {
+      setYamnetAnalysis((current) => ({ ...current, [takeId]: 'error' }));
+      announceStatus(error instanceof Error ? error.message : 'No se pudo analizar la toma.', 'warning');
+    }
+  }
+
   function renderSoundscapeHomeWorkspace() {
+
     return (
       <section className="soundscape-main-workspace" aria-label="Tomas y sincronización">
 
@@ -7448,6 +7618,7 @@ export default function App() {
           takes={visibleSoundscapeTakes}
           selectedIds={selectedSoundscapeTakeIds}
           onSelectionChange={setSelectedSoundscapeTakeIds}
+          onInspect={(take) => setInspectedTake(take)}
           onSyncSelected={(ids) => {
             const sessionIds = Array.from(
               new Set(
@@ -7467,6 +7638,12 @@ export default function App() {
         <UnlinkedZoomTray
           takes={homeUnlinkedZoomTakes}
           sessions={sessions.map((session) => ({ id: session.id, name: session.name }))}
+          currentGps={currentGps}
+          onImport={activeSession ? (source) => openZoomImportPicker(activeSession.id, source) : undefined}
+          isImporting={activeSession ? isImportingSessionId === activeSession.id : false}
+          onOpenInspector={(take) => {
+            setInspectedTake(take);
+          }}
           onLinkToSession={async (take, targetSessionId) => {
             const sourceSessionId = take.sessionId;
             const sourceSession = sourceSessionId
@@ -7532,6 +7709,15 @@ export default function App() {
   }
 
   function renderMyTracksDesktopHome() {
+    const inspectedAudioTake =
+      inspectedTake && 'fileName' in inspectedTake
+        ? inspectedTake
+        : inspectedTake?.source === 'zoom-h6'
+          ? sessionsRef.current
+              .flatMap((session) => session.audioTakes)
+              .find((take) => take.id === inspectedTake.id) ?? null
+          : null;
+
     return (
       <section className="mytracks-home-shell" aria-label="Biblioteca principal de salidas">
         <div className="workbench-sidebar-left">
@@ -7609,7 +7795,7 @@ export default function App() {
           ) : (
             <div className="mytracks-list-empty">
               <p className="mytracks-list-empty__title">Empieza por una salida</p>
-              <p className="module-copy text-sm">Cuando abras la primera salida, este listado se comportará como la biblioteca central de `myTracks`.</p>
+              <p className="module-copy text-sm">Cuando abras la primera salida, este listado funcionará como tu biblioteca central de salidas.</p>
               <Button
                 variant="secondary"
                 onClick={() => setView('session')}
@@ -7685,8 +7871,6 @@ export default function App() {
 
           <HomeActivityProfile session={homeFocusSession} />
           </div>
-
-          {renderSoundscapeHomeWorkspace()}
         </div>
 
         <div className="panel surface-level--panel surface-emphasis--preview surface-border--subtle mytracks-inspector-pane">
@@ -7695,6 +7879,34 @@ export default function App() {
             <span className="mytracks-inspector-toolbar__item">📷</span>
             <span className="mytracks-inspector-toolbar__item">🏷</span>
           </div>
+
+          {inspectedTake ? (
+            <section className="mytracks-inspector-section" aria-labelledby="inspected-take-title">
+              <p className="eyebrow">Toma inspeccionada</p>
+              <h3 id="inspected-take-title" className="mytracks-inspector-title">
+                {'fileName' in inspectedTake ? inspectedTake.fileName : inspectedTake.id}
+              </h3>
+              <dl className="mytracks-inspector-facts">
+                <div><dt>Origen</dt><dd>{'fileName' in inspectedTake ? 'Zoom H6' : inspectedTake.source === 'zoom-h6' ? 'Zoom H6' : 'App'}</dd></div>
+                <div><dt>Duración</dt><dd>{`${'fileName' in inspectedTake ? inspectedTake.durationSeconds ?? '—' : inspectedTake.acoustics.durationSeconds ?? '—'} s`}</dd></div>
+                <div><dt>Frecuencia</dt><dd>{`${'fileName' in inspectedTake ? inspectedTake.sampleRateHz ?? '—' : inspectedTake.acoustics.sampleRateHz ?? '—'} Hz`}</dd></div>
+                <div><dt>Canales Zoom H6</dt><dd>{'fileName' in inspectedTake ? inspectedTake.channels ?? '—' : inspectedTake.acoustics.channels ?? '—'}</dd></div>
+                <div><dt>Archivo</dt><dd>{inspectedAudioTake?.relativePath ?? 'Audio de captura local'}</dd></div>
+                <div><dt>Formato</dt><dd>{inspectedAudioTake?.mimeType ?? '—'}</dd></div>
+                <div><dt>Entrada</dt><dd>{inspectedAudioTake?.inputSetup || '—'}</dd></div>
+              </dl>
+              <AcousticInspectorPlayer
+                selectedTake={inspectedTake}
+                onAnalyzeWithYamNet={analyzeTakeWithYamNet}
+              />
+              {yamnetAnalysis[inspectedTake.id] === 'pending' ? (
+                <p role="status" className="module-copy text-sm">Analizando localmente con YAMNet…</p>
+              ) : null}
+              {yamnetAnalysis[inspectedTake.id] === 'error' ? (
+                <p role="alert" className="module-copy text-sm">No se pudo completar el análisis. La toma conserva su estado pendiente.</p>
+              ) : null}
+            </section>
+          ) : null}
 
           <section className="mytracks-inspector-section">
             <p className="eyebrow">Salida</p>
@@ -7765,6 +7977,8 @@ export default function App() {
             </Button>
           </div>
         </div>
+
+        {renderSoundscapeHomeWorkspace()}
       </section>
     );
   }
@@ -7981,6 +8195,14 @@ export default function App() {
         ref={zoomImportInputRef}
         type="file"
         accept=".wav,.WAV,.mp3,.MP3,audio/*"
+        multiple
+        className="hidden"
+        onChange={handleZoomImportInput}
+      />
+      <input
+        ref={zoomImportFileInputRef}
+        type="file"
+        accept=".wav,.WAV,audio/wav,audio/x-wav"
         multiple
         className="hidden"
         onChange={handleZoomImportInput}
@@ -9078,6 +9300,10 @@ export default function App() {
                           canRefreshPlace={canRefreshDetectedPlace}
                           canRefreshWeather={canRefreshWeather}
                           weatherLoading={weatherStatus === 'loading'}
+                          wakeLockSupported={isWakeLockSupported}
+                          keepScreenAwake={keepScreenAwake}
+                          wakeLockActive={isWakeLockActive}
+                          onToggleKeepScreenAwake={() => setKeepScreenAwake((current) => !current)}
                           gpsState={currentGps ? (currentGps.accuracy && currentGps.accuracy > 50 ? 'imprecise' : 'active') : 'unavailable'}
                           gpsLabel={gpsLabel}
                           isRecording={soundscapeStatus === 'listening'}
@@ -9668,10 +9894,12 @@ export default function App() {
                   <div className={`panel empty-state-card ${isMobileViewport ? 'archive-mobile-empty' : ''}`.trim()}>
                     <p className="display-heading text-3xl">Todavía no hay salidas archivadas</p>
                     <p className="module-copy text-sm">
-                      Abre una salida desde el navegador lateral para entrar en su espacio de trabajo y revisar registros, biblioteca o ficha completa.
+                      {sessions.length > 0
+                        ? 'Selecciona una salida para revisar sus registros, fotos, tomas H6 y opciones de exportación.'
+                        : 'Crea o inicia una salida para empezar a registrar puntos, fotos y tomas Zoom H6 en tu archivo.'}
                     </p>
-                    {isCompactArchiveLayout && sessions.length > 0 ? (
-                      <div className="action-row">
+                    <div className="action-row">
+                      {isCompactArchiveLayout && sessions.length > 0 ? (
                         <button
                           ref={archiveDrawerTriggerRef}
                           type="button"
@@ -9681,8 +9909,17 @@ export default function App() {
                           <History className="h-4 w-4" />
                           Abrir archivo
                         </button>
-                      </div>
-                    ) : null}
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setView('session')}
+                          className="ui-button ui-button-primary"
+                        >
+                          <MapPinned className="h-4 w-4" />
+                          Ir a salidas
+                        </button>
+                      )}
+                    </div>
                   </div>
                 ) : (
                   <>
@@ -9744,7 +9981,8 @@ export default function App() {
                     description={item.description}
                     icon={item.icon}
                     compact
-                    priority={item.view === 'point'}
+                    priority={item.view === 'point' && Boolean(activeSession)}
+                    locked={item.view === 'point' && !activeSession}
                     onClick={item.onClick}
                   />
                 </li>

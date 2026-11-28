@@ -213,6 +213,26 @@ body[data-display-mode="sun"] {
   gap: 1rem;
 }
 
+.unlinked-zoom-tray__header {
+  align-items: start;
+  display: flex;
+  gap: 1rem;
+  justify-content: space-between;
+}
+
+.unlinked-zoom-tray__import {
+  flex: 0 0 auto;
+  min-height: 2.25rem;
+  padding: 0.5rem 0.75rem;
+}
+
+.unlinked-zoom-tray__import-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  justify-content: flex-end;
+}
+
 .soundscape-filter-toolbar__header,
 .soundscape-filter-toolbar__status-group {
   display: flex;
@@ -527,11 +547,28 @@ body[data-display-mode="sun"] {
   color: var(--ink);
 }
 
-.soundscape-filter-toolbar input,
-.soundscape-data-table input {
+.soundscape-filter-toolbar input[type="checkbox"],
+.soundscape-filter-toolbar input[type="radio"],
+.soundscape-data-table input[type="checkbox"],
+.soundscape-data-table input[type="radio"] {
   accent-color: var(--accent);
   block-size: 1.1rem;
   inline-size: 1.1rem;
+}
+
+.soundscape-filter-toolbar__search input[type="search"] {
+  width: 100%;
+  min-height: 2.5rem;
+  padding: 0.5rem 0.85rem;
+  border: 1px solid var(--surface-border-default);
+  border-radius: 10px;
+  background: var(--surface-foundation-card);
+  color: var(--ink);
+  font-size: 0.88rem;
+}
+
+.soundscape-filter-toolbar__search input[type="search"]::placeholder {
+  color: var(--text-meta);
 }
 
 .soundscape-data-table__scroll {
@@ -559,6 +596,10 @@ body[data-display-mode="sun"] {
   letter-spacing: .06em;
   text-transform: uppercase;
   white-space: nowrap;
+}
+
+.soundscape-main-workspace > .unlinked-zoom-tray {
+  order: -1;
 }
 
 .soundscape-data-table tbody th {
@@ -719,10 +760,13 @@ audio {
   display: none;
 }
 
-.fieldnotes-shell-header,
+.fieldnotes-shell-header {
+  display: none;
+}
+
 .fieldnotes-tablet-drawer,
 .fieldnotes-tablet-drawer__backdrop {
-  display: none;
+  display: block;
 }
 
 .fieldnotes-workspace {
@@ -6130,6 +6174,9 @@ details > summary::-webkit-details-marker {
 }
 
 .field-map {
+  position: relative;
+  z-index: 0;
+  isolation: isolate;
   height: 28rem;
   width: 100%;
   overflow: hidden;
@@ -9499,4 +9546,553 @@ body {
   outline: none !important;
   box-shadow: none !important;
   border-color: transparent !important;
+}
+
+/* Acoustic inspector: a compact, high-contrast field review surface. */
+.acoustic-inspector {
+  display: grid;
+  gap: 1rem;
+  padding: 1.1rem;
+  color: var(--ink);
+  background: var(--surface-foundation-card);
+  border: 1px solid var(--surface-border-default);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--surface-shadow-card);
+}
+
+.acoustic-inspector__header,
+.acoustic-inspector__header > div,
+.acoustic-inspector__classification {
+  min-width: 0;
+}
+
+.acoustic-inspector__header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.acoustic-inspector__eyebrow,
+.acoustic-inspector__section-label {
+  margin: 0;
+  color: var(--text-meta);
+  font: 600 0.68rem/1.2 var(--font-sans);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.acoustic-inspector h2 {
+  overflow: hidden;
+  margin: 0.28rem 0 0;
+  color: var(--ink);
+  font: 700 1.08rem/1.2 "Sora", var(--font-sans);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.acoustic-inspector__badge,
+.acoustic-inspector__analyze {
+  color: var(--accent-primary-fg);
+  background: var(--ember);
+  border-radius: 999px;
+  font: 700 0.7rem/1 var(--font-sans);
+}
+
+.acoustic-inspector__badge {
+  flex: 0 0 auto;
+  padding: 0.45rem 0.65rem;
+}
+
+.acoustic-inspector__waveform {
+  overflow: hidden;
+  height: 5.2rem;
+  padding: 0.45rem 0;
+  background: linear-gradient(90deg, var(--signal-soft), transparent 50%, var(--accent-soft));
+  border-block: 1px solid var(--surface-border-subtle);
+}
+
+.acoustic-inspector__waveform svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.acoustic-inspector__waveform rect {
+  fill: var(--signal-strong);
+  opacity: 0.86;
+}
+
+.acoustic-inspector__audio {
+  width: 100%;
+  height: 2.5rem;
+}
+
+.acoustic-inspector__seek {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.7rem;
+  color: var(--text-support);
+  font: 500 0.72rem/1 var(--font-sans);
+}
+
+.acoustic-inspector__seek input {
+  width: 100%;
+  accent-color: var(--signal-strong);
+}
+
+.acoustic-inspector__unavailable {
+  display: grid;
+  gap: 0.35rem;
+  padding: 1rem;
+  color: var(--text-support);
+  background: var(--surface-foundation-passive);
+  border: 1px dashed var(--surface-border-strong);
+  border-radius: var(--radius-md);
+}
+
+.acoustic-inspector__unavailable strong {
+  color: var(--ink);
+  font-size: 0.9rem;
+}
+
+.acoustic-inspector__unavailable span,
+.acoustic-inspector__muted,
+.acoustic-inspector__summary {
+  margin: 0;
+  font-size: 0.82rem;
+}
+
+.acoustic-inspector__summary {
+  margin-top: 0.35rem;
+  color: var(--text-support);
+}
+
+.acoustic-inspector__muted {
+  margin-top: 0.35rem;
+  color: var(--text-meta);
+}
+
+.acoustic-inspector__classes {
+  display: grid;
+  gap: 0.7rem;
+  padding: 0;
+  margin: 0.8rem 0 0;
+  list-style: none;
+}
+
+.acoustic-inspector__classes li > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+  color: var(--text-support);
+  font-size: 0.78rem;
+}
+
+.acoustic-inspector__classes b {
+  color: var(--text-accent);
+  font: 600 0.72rem var(--font-sans);
+}
+
+.acoustic-inspector__bar {
+  display: block;
+  height: 0.32rem;
+  margin-top: 0.3rem;
+  overflow: hidden;
+  background: var(--interactive-disabled-background);
+  border-radius: 99px;
+}
+
+.acoustic-inspector__bar i {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, var(--signal-strong), var(--accent));
+  border-radius: inherit;
+}
+
+.acoustic-inspector__analyze {
+  min-height: var(--target-min);
+  padding: 0.65rem 0.9rem;
+  justify-self: start;
+  border: 0;
+  cursor: pointer;
+}
+
+.acoustic-inspector__analyze:hover {
+  background: var(--accent-primary-hover);
+}
+
+.acoustic-inspector__analyze:focus-visible,
+.acoustic-inspector__seek input:focus-visible {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: 3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .acoustic-inspector *,
+  .acoustic-inspector *::before,
+  .acoustic-inspector *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}
+
+/* ==========================================================================
+   Phase A · Estabilización UI/UX (Desktop workbench, móvil, contraste)
+   ========================================================================== */
+
+/* Desktop Home workbench: 3 balanced columns on row 1, full-width explorer on row 2 */
+@media (min-width: 1024px) {
+  .mytracks-home-shell {
+    grid-template-columns: 240px minmax(0, 1fr) 280px !important;
+    grid-template-rows: auto auto !important;
+    align-items: start !important;
+    gap: 0.85rem !important;
+  }
+
+  .mytracks-home-shell > .workbench-sidebar-left {
+    grid-column: 1 !important;
+    grid-row: 1 !important;
+  }
+
+  .mytracks-home-shell > .workbench-main-center {
+    grid-column: 2 !important;
+    grid-row: 1 !important;
+    min-width: 0;
+  }
+
+  .mytracks-home-shell > .mytracks-inspector-pane {
+    grid-column: 3 !important;
+    grid-row: 1 !important;
+    width: auto !important;
+    min-width: 0;
+    min-height: 0 !important;
+    align-self: start;
+  }
+
+  .mytracks-home-shell > .soundscape-main-workspace {
+    grid-column: 1 / -1 !important;
+    grid-row: 2 !important;
+    min-width: 0;
+  }
+}
+
+/* Prevent awkward wrapping and right-edge overflow in Home header and map toolbar */
+.mytracks-home-commandbar {
+  grid-template-columns: minmax(260px, 1fr) auto;
+}
+
+.mytracks-home-commandbar__copy {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 0.35rem;
+}
+
+.mytracks-home-commandbar .module-copy {
+  margin-left: 0;
+  max-width: 52ch;
+}
+
+.mytracks-home-commandbar .ui-badge,
+.mytracks-home-commandbar__headline > *,
+.mytracks-home-commandbar__meta > *,
+.mytracks-map-pill {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.mytracks-home-commandbar__headline {
+  flex-wrap: wrap;
+}
+
+.mytracks-map-toolbar {
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.mytracks-map-toolbar__group {
+  flex-wrap: wrap;
+}
+
+.mytracks-searchbox {
+  flex: 1 1 180px;
+  min-width: 0;
+  max-width: 260px;
+}
+
+/* Mobile drawer & map overlay stacking safety */
+.fieldnotes-tablet-drawer__backdrop {
+  z-index: 60;
+}
+
+.fieldnotes-tablet-drawer {
+  z-index: 65;
+}
+
+.fieldnotes-tablet-drawer.is-open {
+  transform: translateX(0);
+  pointer-events: auto;
+  visibility: visible;
+}
+
+.fieldnotes-tablet-drawer__backdrop.is-open {
+  opacity: 1;
+  pointer-events: auto;
+  visibility: visible;
+}
+
+.mytracks-mobile-map-card__toolbar,
+.mytracks-mobile-map-card__overlay {
+  z-index: 4;
+}
+
+.mytracks-mobile-map-card__stage .leaflet-top.leaflet-left {
+  top: 3.6rem;
+}
+
+.mytracks-mobile-map-card__overlay {
+  background: rgba(15, 23, 35, 0.9) !important;
+  border-color: rgba(255, 255, 255, 0.14) !important;
+  color: var(--ink);
+}
+
+:root[data-display-mode="sun"] .mytracks-mobile-map-card__overlay {
+  background: rgba(247, 246, 242, 0.92) !important;
+  border-color: rgba(120, 82, 42, 0.18) !important;
+}
+
+.mytracks-mobile-map-card__actions {
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.mytracks-mobile-map-card__actions .ui-button {
+  flex: 1 1 auto;
+  white-space: nowrap;
+  min-height: 36px;
+  padding-inline: 0.7rem !important;
+}
+
+/* Mobile dock night/sun surface contrast */
+.mobile-dock {
+  background: rgba(15, 23, 35, 0.94) !important;
+  border-color: rgba(255, 255, 255, 0.12) !important;
+}
+
+:root[data-display-mode="sun"] .mobile-dock {
+  background: rgba(248, 245, 239, 0.96) !important;
+  border-color: rgba(120, 82, 42, 0.18) !important;
+}
+
+:root[data-display-mode="sun"] .field-input::placeholder {
+  color: #7c6752 !important;
+  opacity: 1;
+}
+
+@media (max-width: 767px) {
+  .fieldnotes-workspace {
+    padding-bottom: calc(7.5rem + env(safe-area-inset-bottom, 0px)) !important;
+  }
+}
+
+/* Prevent rounded pill inputs from clipping text at the right edge */
+.field-input {
+  border-radius: 12px !important;
+  padding-inline: 0.9rem !important;
+}
+
+/* Sun mode contrast fixes for Salidas readiness badge & Estado summary cards */
+:root[data-display-mode="sun"] .session-setup-progress,
+:root[data-display-mode="sun"] .session-mobile-setup__progress {
+  color: #4f2c0d !important;
+  background: rgba(255, 244, 229, 0.96) !important;
+  border-color: rgba(168, 84, 24, 0.34) !important;
+  font-weight: 600;
+}
+
+:root[data-display-mode="sun"] .summary-strip__item {
+  background: rgba(255, 250, 242, 0.95) !important;
+  border-color: rgba(120, 82, 42, 0.22) !important;
+}
+
+:root[data-display-mode="sun"] .summary-strip__label,
+:root[data-display-mode="sun"] .summary-strip__detail {
+  color: #5a4431 !important;
+}
+
+:root[data-display-mode="sun"] .summary-strip__value {
+  color: #1d140c !important;
+}
+
+.dashboard-insights-section {
+  margin-top: 1.25rem;
+}
+
+/* Muted locked affordance for Captura when no session is active */
+.dock-button.is-muted-locked {
+  opacity: 0.62;
+}
+
+.dock-button.is-muted-locked:hover {
+  opacity: 0.85;
+}
+
+/* Phase B · Coordinate picker map inside UnlinkedZoomTray */
+.unlinked-zoom-tray__coordinates {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.coordinate-picker-map {
+  display: grid;
+  gap: 0.4rem;
+  width: 100%;
+  margin-top: 0.35rem;
+}
+
+.coordinate-picker-map__canvas {
+  height: 14rem;
+  border-radius: 10px !important;
+}
+
+.coordinate-picker-map__hint {
+  margin: 0;
+  color: var(--text-meta);
+}
+
+/* Phase C · AcousticInspectorPlayer studio controls (spectrogram, A-B loop, markers) */
+.acoustic-inspector__view-bar,
+.acoustic-inspector__mode-tabs,
+.acoustic-inspector__loop-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.acoustic-inspector__view-bar {
+  justify-content: space-between;
+}
+
+.acoustic-inspector__chip {
+  padding: 0.35rem 0.65rem;
+  border: 1px solid var(--surface-border-default);
+  border-radius: 999px;
+  background: var(--surface-foundation-passive);
+  color: var(--text-support);
+  font: 600 0.72rem/1 var(--font-sans);
+  cursor: pointer;
+}
+
+.acoustic-inspector__chip.is-active {
+  background: var(--interactive-selected-background);
+  border-color: var(--interactive-selected-border);
+  color: var(--ink);
+}
+
+.acoustic-inspector__chip:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.acoustic-inspector__rate select {
+  padding: 0.32rem 0.55rem;
+  border: 1px solid var(--surface-border-default);
+  border-radius: 8px;
+  background: var(--surface-foundation-passive);
+  color: var(--ink);
+  font: 600 0.74rem/1 var(--font-sans);
+}
+
+.acoustic-inspector__waveform {
+  cursor: pointer;
+}
+
+.acoustic-inspector__spectrogram canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 6px;
+}
+
+.acoustic-inspector__loop-band {
+  fill: var(--ember);
+  opacity: 0.22;
+}
+
+.acoustic-inspector__playhead {
+  stroke: var(--ink);
+  stroke-width: 1.8;
+}
+
+.acoustic-inspector__markers {
+  display: grid;
+  gap: 0.55rem;
+}
+
+.acoustic-inspector__marker-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.acoustic-inspector__marker-form input {
+  flex: 1 1 140px;
+  min-width: 0;
+  padding: 0.42rem 0.65rem;
+  border: 1px solid var(--surface-border-default);
+  border-radius: 8px;
+  background: var(--surface-foundation-passive);
+  color: var(--ink);
+  font-size: 0.78rem;
+}
+
+.acoustic-inspector__marker-list {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.acoustic-inspector__marker-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem;
+  padding: 0.35rem 0.55rem;
+  border: 1px solid var(--surface-border-subtle);
+  border-radius: 8px;
+  background: var(--surface-foundation-passive);
+}
+
+.acoustic-inspector__marker-jump {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font-size: 0.78rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.acoustic-inspector__marker-jump span {
+  font-family: "IBM Plex Mono", monospace;
+  font-size: 0.72rem;
+  color: var(--text-accent);
+}
+
+.acoustic-inspector__marker-remove {
+  border: 0;
+  background: transparent;
+  color: var(--text-meta);
+  font-size: 1rem;
+  line-height: 1;
+  cursor: pointer;
 }
