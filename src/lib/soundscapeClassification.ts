@@ -573,3 +573,64 @@ export async function captureSoundscapeClassification(
     void audioContext.close();
   }
 }
+
+/**
+ * Classifies an already stored take with the same local MediaPipe/YAMNet
+ * classifier used by the live capture flow. The blob is decoded in memory and
+ * is never uploaded or persisted by this module.
+ */
+export async function classifySoundscapeBlob(blob: Blob): Promise<SoundscapeClassification> {
+  if (!(blob instanceof Blob) || blob.size === 0) {
+    throw new Error('La toma no contiene audio local para analizar.');
+  }
+
+  const AudioContextCtor =
+    window.AudioContext ||
+    (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (!AudioContextCtor) {
+    throw new Error('AudioContext no está disponible en este navegador.');
+  }
+
+  const audioContext = new AudioContextCtor();
+  try {
+    const buffer = await audioContext.decodeAudioData(await blob.arrayBuffer());
+    const channel = buffer.getChannelData(0);
+    const durationSeconds = Math.max(1, Math.round(buffer.duration));
+
+    try {
+      const classifier = await getAudioClassifier();
+      const modelClassification = buildModelClassification(
+        classifier.classify(channel, buffer.sampleRate),
+        durationSeconds,
+      );
+      if (modelClassification) return modelClassification;
+    } catch (error) {
+      console.warn('YAMNet local no disponible para esta toma.', error);
+    }
+
+    const sumSquares = channel.reduce((sum, sample) => sum + sample * sample, 0);
+    const rms = Math.sqrt(sumSquares / Math.max(1, channel.length));
+    const features: AggregateFeatures = {
+      rms,
+      rmsDeviation: 0,
+      zeroCrossingRate: 0,
+      centroidHz: 0,
+      flatness: 1,
+      lowRatio: 1,
+      midRatio: 0,
+      highRatio: 0,
+      peakFrameRatio: 0,
+    };
+    const tags = buildHeuristicTags(features);
+    return {
+      summary: buildSummary(tags),
+      details: `Análisis local heurístico de ${durationSeconds} s; el modelo YAMNet no estaba disponible.`,
+      tags,
+      detectedAt: new Date().toISOString(),
+      durationSeconds,
+      engine: 'local-passive-v2',
+    };
+  } finally {
+    await audioContext.close();
+  }
+}

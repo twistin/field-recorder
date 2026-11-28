@@ -40,11 +40,115 @@ export function getFileStem(fileName: string): string {
   return fileName.replace(/\.[^/.]+$/, '');
 }
 
+/**
+ * Returns the channel suffix used by Zoom H6 multi-track exports.
+ * The suffix is deliberately kept separate from the persisted take model:
+ * existing catalog/offline payloads do not need a new field for it.
+ */
+export function getZoomH6Channel(fileName: string): 'LR' | 'Tr1' | 'Tr2' | 'Tr3' | 'Tr4' | 'MS' | null {
+  const stem = getFileStem(fileName);
+  const match = stem.match(/_(LR|Tr[1-4]|MS)$/i);
+  if (!match) {
+    return null;
+  }
+
+  return match[1].toUpperCase() === 'LR'
+    ? 'LR'
+    : match[1].toUpperCase() === 'MS'
+      ? 'MS'
+      : `Tr${match[1].slice(2)}` as 'Tr1' | 'Tr2' | 'Tr3' | 'Tr4';
+}
+
+export interface ZoomTakePointMatchResult {
+  matchedCount: number;
+  unlinkedCount: number;
+  takes: SessionAudioTake[];
+}
+
+export function shiftIsoTimestamp(iso: string, offsetMs: number): string {
+  const parsed = new Date(iso).getTime();
+  if (!Number.isFinite(parsed) || offsetMs === 0) {
+    return iso;
+  }
+  return new Date(parsed + offsetMs).toISOString();
+}
+
+/**
+ * Estimates a clock offset (pointTime - takeTime) in milliseconds by aligning
+ * the earliest take to the earliest session point. Useful when the Zoom H6
+ * internal clock drifts or is off by a timezone/DST hour.
+ */
+export function estimateClockOffsetMs(
+  takes: Pick<SessionAudioTake, 'inferredRecordedAt' | 'fileName'>[],
+  points: Pick<SessionPoint, 'createdAt'>[],
+): number | null {
+  if (takes.length === 0 || points.length === 0) {
+    return null;
+  }
+
+  const earliestTake = [...takes].sort(compareTakesChronologically)[0];
+  const earliestPoint = [...points].sort((left, right) =>
+    compareIsoDateStrings(left.createdAt, right.createdAt),
+  )[0];
+
+  const takeMs = new Date(earliestTake.inferredRecordedAt).getTime();
+  const pointMs = new Date(earliestPoint.createdAt).getTime();
+  if (!Number.isFinite(takeMs) || !Number.isFinite(pointMs)) {
+    return null;
+  }
+
+  return pointMs - takeMs;
+}
+
+/**
+ * Matches each take to the closest point by recording time. A point may be
+ * selected by more than one take; this is intentional because a point can
+ * have multiple Zoom channels/takes.
+ */
+export function matchZoomTakesToSessionPoints(
+  takes: SessionAudioTake[],
+  points: SessionPoint[],
+  toleranceMs = 10 * 60 * 1000,
+  clockOffsetMs = 0,
+): ZoomTakePointMatchResult {
+  const matchedTakes = takes.map((take) => {
+    if (points.length === 0) {
+      return { ...take, associatedPointId: null };
+    }
+
+    const rawRecordedAtMs = new Date(take.inferredRecordedAt).getTime();
+    const recordedAtMs = rawRecordedAtMs + clockOffsetMs;
+    const nearestPoint = points.reduce<{ point: SessionPoint | null; deltaMs: number }>(
+      (closest, point) => {
+        const pointTimeMs = new Date(point.createdAt).getTime();
+        const deltaMs = Math.abs(recordedAtMs - pointTimeMs);
+        return deltaMs < closest.deltaMs ? { point, deltaMs } : closest;
+      },
+      { point: null, deltaMs: Number.POSITIVE_INFINITY },
+    );
+
+    if (!nearestPoint.point || !Number.isFinite(rawRecordedAtMs) || nearestPoint.deltaMs > toleranceMs) {
+      return { ...take, associatedPointId: null };
+    }
+
+    return { ...take, associatedPointId: nearestPoint.point.id };
+  });
+
+  const matchedCount = matchedTakes.filter((take) => Boolean(take.associatedPointId)).length;
+  return {
+    matchedCount,
+    unlinkedCount: matchedTakes.length - matchedCount,
+    takes: matchedTakes,
+  };
+}
+
 export function matchTakeToPoint(
   take: Pick<SessionAudioTake, 'fileName' | 'inferredRecordedAt' | 'detectedReference'>,
   points: SessionPoint[],
+  clockOffsetMs = 0,
 ): Pick<SessionAudioTake, 'associatedPointId' | 'matchedBy' | 'confidence' | 'matchedPointDeltaMinutes'> {
   const normalizedDetectedReference = normalizeReference(take.detectedReference);
+  const adjustedRecordedAtMs = new Date(take.inferredRecordedAt).getTime() + clockOffsetMs;
 
   if (normalizedDetectedReference) {
     const matchedByReference = points.find((point) => {
@@ -58,9 +162,7 @@ export function matchTakeToPoint(
 
     if (matchedByReference) {
       const deltaMinutes = Math.round(
-        Math.abs(
-          new Date(take.inferredRecordedAt).getTime() - new Date(matchedByReference.createdAt).getTime(),
-        ) / 60_000,
+        Math.abs(adjustedRecordedAtMs - new Date(matchedByReference.createdAt).getTime()) / 60_000,
       );
 
       return {
@@ -81,10 +183,9 @@ export function matchTakeToPoint(
     };
   }
 
-  const recordedAtMs = new Date(take.inferredRecordedAt).getTime();
   const nearestPoint = points.reduce<{ point: SessionPoint | null; deltaMs: number }>(
     (closest, point) => {
-      const deltaMs = Math.abs(recordedAtMs - new Date(point.createdAt).getTime());
+      const deltaMs = Math.abs(adjustedRecordedAtMs - new Date(point.createdAt).getTime());
       if (!closest.point || deltaMs < closest.deltaMs) {
         return { point, deltaMs };
       }

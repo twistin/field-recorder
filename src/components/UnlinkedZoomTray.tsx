@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { SessionAudioTake } from '../types/fieldSessions';
+import { CoordinatePickerMap } from './CoordinatePickerMap';
 
 export interface UnlinkedZoomTake extends SessionAudioTake {
   /**
@@ -22,6 +23,10 @@ export interface UnlinkedZoomCoordinates {
 interface UnlinkedZoomTrayProps {
   takes: UnlinkedZoomTake[];
   sessions: UnlinkedZoomSessionOption[];
+  currentGps?: UnlinkedZoomCoordinates | null;
+  onImport?: (source?: 'files' | 'folder') => void;
+  isImporting?: boolean;
+  onOpenInspector?: (take: UnlinkedZoomTake) => void;
   onLinkToSession: (take: UnlinkedZoomTake, sessionId: string) => void | Promise<void>;
   onAssociateCoordinates: (
     take: UnlinkedZoomTake,
@@ -42,6 +47,10 @@ function formatDuration(seconds: number | null) {
 export function UnlinkedZoomTray({
   takes,
   sessions,
+  currentGps = null,
+  onImport,
+  isImporting = false,
+  onOpenInspector,
   onLinkToSession,
   onAssociateCoordinates,
 }: UnlinkedZoomTrayProps) {
@@ -49,10 +58,11 @@ export function UnlinkedZoomTray({
   const [coordinatesByTake, setCoordinatesByTake] = useState<
     Record<string, { lat: string; lon: string }>
   >({});
+  const [openMapTakeId, setOpenMapTakeId] = useState<string | null>(null);
   const [busyTakeId, setBusyTakeId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  if (takes.length === 0) {
+  if (takes.length === 0 && !onImport) {
     return null;
   }
 
@@ -72,6 +82,46 @@ export function UnlinkedZoomTray({
     } finally {
       setBusyTakeId(null);
     }
+  }
+
+  function applyCoordinatesDraft(takeId: string, coords: UnlinkedZoomCoordinates) {
+    setCoordinatesByTake((current) => ({
+      ...current,
+      [takeId]: {
+        lat: coords.lat.toFixed(6),
+        lon: coords.lon.toFixed(6),
+      },
+    }));
+    setError(null);
+  }
+
+  function fillFromCurrentGps(takeId: string) {
+    if (currentGps) {
+      applyCoordinatesDraft(takeId, currentGps);
+      return;
+    }
+
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setError('La geolocalización no está disponible en este navegador.');
+      return;
+    }
+
+    setBusyTakeId(takeId);
+    setError(null);
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        applyCoordinatesDraft(takeId, {
+          lat: position.coords.latitude,
+          lon: position.coords.longitude,
+        });
+        setBusyTakeId(null);
+      },
+      () => {
+        setError('No se pudo leer la posición GPS actual. Puedes elegirla en el mapa.');
+        setBusyTakeId(null);
+      },
+      { enableHighAccuracy: true, timeout: 10000 },
+    );
   }
 
   async function associateCoordinates(take: UnlinkedZoomTake) {
@@ -96,14 +146,40 @@ export function UnlinkedZoomTray({
 
   return (
     <section className="unlinked-zoom-tray" aria-labelledby="unlinked-zoom-tray-title">
-      <div className="panel-heading">
-        <p className="eyebrow">Revisión pendiente</p>
-        <h3 id="unlinked-zoom-tray-title" className="display-heading text-2xl">
-          Tomas H6 sin salida
-        </h3>
-        <p className="module-copy text-sm">
-          Estas tomas siguen en IndexedDB hasta que las vincules o les asignes una posición.
-        </p>
+      <div className="panel-heading unlinked-zoom-tray__header">
+        <div>
+          <p className="eyebrow">Revisión pendiente</p>
+          <h3 id="unlinked-zoom-tray-title" className="display-heading text-2xl">
+            Tomas H6 sin salida
+          </h3>
+          <p className="module-copy text-sm">
+            Estas tomas siguen en IndexedDB hasta que las vincules o les asignes una posición.
+          </p>
+        </div>
+        {onImport ? (
+          <div className="unlinked-zoom-tray__import-actions">
+            <button
+              type="button"
+              className="ui-button ui-button-secondary unlinked-zoom-tray__import"
+              onClick={() => onImport('files')}
+              disabled={isImporting}
+              aria-busy={isImporting}
+              aria-label="Importar Zoom H6"
+            >
+              {isImporting ? 'Importando…' : 'Importar Zoom H6'}
+            </button>
+            <button
+              type="button"
+              className="ui-button ui-button-secondary unlinked-zoom-tray__import"
+              onClick={() => onImport('folder')}
+              disabled={isImporting}
+              aria-busy={isImporting}
+              aria-label="Importar carpeta Zoom H6"
+            >
+              Carpeta ZOOMxxxx
+            </button>
+          </div>
+        ) : null}
       </div>
 
       {error ? <p role="alert" className="module-copy text-sm">{error}</p> : null}
@@ -121,6 +197,16 @@ export function UnlinkedZoomTray({
                 </span>
               </div>
               <div className="unlinked-zoom-tray__actions">
+                {onOpenInspector ? (
+                  <button
+                    type="button"
+                    className="ui-button ui-button-secondary"
+                    onClick={() => onOpenInspector(take)}
+                    disabled={isBusy}
+                  >
+                    Abrir inspector
+                  </button>
+                ) : null}
                 <label>
                   <span className="sr-only">Salida destino para {take.fileName}</span>
                   <select
@@ -172,10 +258,34 @@ export function UnlinkedZoomTray({
                       disabled={isBusy}
                     />
                   </label>
+                  <button
+                    type="button"
+                    className="ui-button ui-button-ghost"
+                    onClick={() => fillFromCurrentGps(take.id)}
+                    disabled={isBusy}
+                  >
+                    Usar GPS
+                  </button>
+                  <button
+                    type="button"
+                    className="ui-button ui-button-ghost"
+                    aria-expanded={openMapTakeId === take.id}
+                    onClick={() => setOpenMapTakeId((current) => (current === take.id ? null : take.id))}
+                    disabled={isBusy}
+                  >
+                    {openMapTakeId === take.id ? 'Ocultar mapa' : 'Elegir en mapa'}
+                  </button>
                   <button type="button" className="ui-button ui-button-secondary" onClick={() => void associateCoordinates(take)} disabled={isBusy}>
                     Asociar coordenadas
                   </button>
                 </div>
+                {openMapTakeId === take.id ? (
+                  <CoordinatePickerMap
+                    lat={coordinates.lat !== '' && Number.isFinite(Number(coordinates.lat)) ? Number(coordinates.lat) : currentGps?.lat ?? null}
+                    lon={coordinates.lon !== '' && Number.isFinite(Number(coordinates.lon)) ? Number(coordinates.lon) : currentGps?.lon ?? null}
+                    onPick={(picked) => applyCoordinatesDraft(take.id, picked)}
+                  />
+                ) : null}
               </div>
             </article>
           );

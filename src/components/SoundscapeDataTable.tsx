@@ -12,6 +12,7 @@ export interface SoundscapeDataTableProps {
   onSelectionChange?: (ids: string[]) => void;
   /** Enqueues work in the existing offline sync flow; this component never writes storage. */
   onSyncSelected?: (ids: string[]) => void;
+  onInspect?: (take: SoundscapeTake) => void;
   className?: string;
 }
 
@@ -45,6 +46,7 @@ export function SoundscapeDataTable({
   selectedIds = [],
   onSelectionChange,
   onSyncSelected,
+  onInspect,
   className,
 }: SoundscapeDataTableProps) {
   const [sort, setSort] = useState<{ key: SortKey; direction: SortDirection }>({
@@ -144,11 +146,27 @@ export function SoundscapeDataTable({
               <th scope="col" aria-sort={sort.key === 'duration' ? sort.direction : 'none'}>{sortButton('Duración', 'duration')}</th>
               <th scope="col">Etiquetas acústicas</th>
               <th scope="col" aria-sort={sort.key === 'weather' ? sort.direction : 'none'}>{sortButton('Clima', 'weather')}</th>
+              {onInspect ? <th scope="col">Acción</th> : null}
             </tr>
           </thead>
           <tbody>
             {sortedTakes.map((take) => (
-              <tr key={take.id} data-selected={selected.has(take.id) ? 'true' : 'false'}>
+              <tr
+                key={take.id}
+                data-selected={selected.has(take.id) ? 'true' : 'false'}
+                tabIndex={onInspect ? 0 : undefined}
+                aria-label={onInspect ? `Inspeccionar toma ${take.id}` : undefined}
+                onClick={(event) => {
+                  if (!onInspect || (event.target as HTMLElement).closest('input,button,select,a')) return;
+                  onInspect(take);
+                }}
+                onKeyDown={(event) => {
+                  if (!onInspect || (event.key !== 'Enter' && event.key !== ' ')) return;
+                  if ((event.target as HTMLElement).closest('input,button,select,a')) return;
+                  event.preventDefault();
+                  onInspect(take);
+                }}
+              >
                 <td className="soundscape-data-table__select-cell">
                   <input
                     type="checkbox"
@@ -169,6 +187,18 @@ export function SoundscapeDataTable({
                   ) : null}
                 </td>
                 <td>{weatherLabel(take)}</td>
+                {onInspect ? (
+                  <td>
+                    <button
+                      type="button"
+                      className="ui-button ui-button-secondary"
+                      onClick={() => onInspect(take)}
+                      aria-label={`Inspeccionar toma ${take.id}`}
+                    >
+                      Inspeccionar
+                    </button>
+                  </td>
+                ) : null}
               </tr>
             ))}
           </tbody>
