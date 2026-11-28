@@ -49,6 +49,7 @@ import {
 } from './components/SoundscapeFilterToolbar';
 import { SoundscapeDataTable } from './components/SoundscapeDataTable';
 import { AcousticInspectorPlayer, type AcousticInspectorTake } from './components/AcousticInspectorPlayer';
+import { MobileFieldCapture } from './components/MobileFieldCapture';
 import { useScreenWakeLock } from './lib/wakeLock';
 import {
   countReleasableSyncedBlobs,
@@ -3026,6 +3027,50 @@ export default function App() {
     setView(routePlan ? 'session' : 'point');
   }
 
+  function quickStartMobileSession() {
+    const createdAt = new Date().toISOString();
+    const nextSession: UiFieldSession = {
+      id: uuidv4(),
+      name: `Salida ${formatDateTime(createdAt, 'd MMM · HH:mm')}`,
+      projectName: preferredProjectName || sessionDraft.projectName.trim(),
+      region: detectedPlace?.placeName || sessionDraft.region.trim(),
+      notes: '',
+      createdAt,
+      startedAt: createdAt,
+      status: 'active',
+      equipmentPreset: sessionDraft.equipmentPreset.trim() || 'Zoom H6 · XY',
+      points: [],
+      audioTakes: [],
+      routePlan: null,
+    };
+
+    setActiveSessionId(nextSession.id);
+    setSelectedPointId(null);
+    setAppError(null);
+    void persistSession(nextSession);
+    setPointDraft(buildPointDraft(nextSession.equipmentPreset, currentGpsRef.current));
+    setSessionDraft(buildNextSessionDraft(nextSession));
+    if (!currentGpsRef.current) {
+      void activateGpsAndApplyToDraft();
+    }
+    announceStatus(`Salida "${nextSession.name}" lista para capturar.`, 'success');
+    setView('point');
+  }
+
+  function togglePointDraftQuickTag(tag: string) {
+    setPointDraft((previous) => {
+      const current = previous.tagsText
+        .split(',')
+        .map((entry) => entry.trim())
+        .filter(Boolean);
+      const exists = current.some((entry) => entry.toLocaleLowerCase() === tag.toLocaleLowerCase());
+      const next = exists
+        ? current.filter((entry) => entry.toLocaleLowerCase() !== tag.toLocaleLowerCase())
+        : [...current, tag];
+      return { ...previous, tagsText: next.join(', ') };
+    });
+  }
+
   function updateActiveSessionField<K extends keyof UiFieldSession>(field: K, value: UiFieldSession[K]) {
     if (!activeSession) {
       return;
@@ -5114,10 +5159,10 @@ export default function App() {
     {
       view: 'point',
       label: 'Captura',
-      description: activeSession ? 'GPS, fotos y notas' : 'Necesita una salida',
+      description: activeSession ? 'GPS, fotos y notas' : isMobileViewport ? 'Empezar en 1 toque' : 'Necesita una salida',
       icon: Mic,
       onClick: () => {
-        if (activeSession) {
+        if (activeSession || isMobileViewport) {
           setView('point');
           return;
         }
@@ -8042,15 +8087,19 @@ export default function App() {
 
         <div className="mytracks-mobile-map-card__overlay">
           <div className="mytracks-mobile-map-card__copy">
-            <p className="eyebrow">{homeFocusSession ? 'Salida' : 'Biblioteca'}</p>
+            <p className="eyebrow">{activeSession ? 'Salida activa' : homeFocusSession ? 'Salida' : 'Campo'}</p>
             <h1 id="dashboard-home-title" className="mytracks-mobile-map-card__title">
-              {homeFocusSession ? homeFocusSession.name : 'Mapa de salidas'}
+              {activeSession ? activeSession.name : homeFocusSession ? homeFocusSession.name : 'Mapa de salidas'}
             </h1>
-            <p id="dashboard-home-description" className="mytracks-mobile-map-card__summary">
-              {homeFocusPoint
-                ? `${homeFocusPoint.placeName} · ${formatDateTime(homeFocusPoint.createdAt, 'HH:mm')} · ${homeFocusPoint.observedWeather || homeFocusPoint.automaticWeather?.summary || 'Sin clima'}`
-                : 'Explora las salidas desde el mapa y baja al archivo sólo cuando haga falta.'}
-            </p>
+            {homeFocusPoint ? (
+              <p id="dashboard-home-description" className="mytracks-mobile-map-card__summary">
+                {`${homeFocusPoint.placeName} · ${formatDateTime(homeFocusPoint.createdAt, 'HH:mm')}`}
+              </p>
+            ) : (
+              <p id="dashboard-home-description" className="sr-only">
+                Mapa de salidas y acceso rápido a captura.
+              </p>
+            )}
           </div>
 
           <dl className="mytracks-mobile-map-card__stats">
@@ -8071,15 +8120,15 @@ export default function App() {
           <div className="mytracks-mobile-map-card__actions">
             <Button
               variant="primary"
-              onClick={() => homeFocusSession ? openSessionWorkspace(homeFocusSession.id) : setView('session')}
-              leadingIcon={<MapPinned className="h-4 w-4" />}
+              onClick={() => (activeSession ? setView('point') : quickStartMobileSession())}
+              leadingIcon={<Mic className="h-4 w-4" />}
             >
-              {homeFocusSession ? 'Abrir salida' : 'Crear salida'}
+              {activeSession ? 'Capturar' : 'Empezar salida'}
             </Button>
             <Button
               variant="secondary"
-              onClick={() => setView(activeSession ? 'point' : 'session')}
-              leadingIcon={<Mic className="h-4 w-4" />}
+              onClick={() => setView('session')}
+              leadingIcon={<MapPinned className="h-4 w-4" />}
             >
               Captura
             </Button>
@@ -8673,22 +8722,17 @@ export default function App() {
                       <Card variant="hero" tone="sky" className="dashboard-session-panel session-mobile-setup">
                         <div className="session-mobile-setup__header">
                           <p className="eyebrow eyebrow-inverse">Nueva salida</p>
-                          <h3 className="display-heading text-3xl panel-primary-title">Abrir una salida en menos de un minuto</h3>
-                          <p className="module-copy text-sm">
-                            Nombre, zona y equipo primero. Ruta, notas y automatismos quedan plegados para no frenar el arranque.
-                          </p>
+                          <h3 className="display-heading text-2xl panel-primary-title">Configurar salida</h3>
                         </div>
 
-                        <div className="session-mobile-setup__progress">{sessionDraftBasicsLabel}</div>
-
-                        <ul className="session-mobile-setup__facts" aria-label="Contexto rápido antes de salir">
-                          {sessionDraftSupportItems.slice(0, 3).map((item) => (
-                            <li key={item.id} className="session-mobile-setup__fact">
-                              <span>{item.label}</span>
-                              <strong>{item.value}</strong>
-                            </li>
-                          ))}
-                        </ul>
+                        <button
+                          type="button"
+                          onClick={quickStartMobileSession}
+                          className="iphone-primary-trigger"
+                        >
+                          <Mic className="h-5 w-5" aria-hidden="true" />
+                          <span>Empezar salida ahora (1 toque)</span>
+                        </button>
 
                         <div className="session-setup-basics session-mobile-setup__basics">
                           <label className="grid gap-2 text-sm panel-primary-label">
@@ -9252,10 +9296,79 @@ export default function App() {
             {view === 'point' ? (
               <motion.section
                 key="log"
-                className="layout-log"
+                className={`layout-log ${isMobileViewport ? 'layout-log--iphone' : ''}`.trim()}
                 {...viewTransitionMotion}
               >
-                {!activeSession ? (
+                {isMobileViewport ? (
+                  <MobileFieldCapture
+                    hasActiveSession={Boolean(activeSession)}
+                    sessionName={activeSession?.name ?? ''}
+                    sessionRegion={activeSession?.region ?? ''}
+                    nextPointNumber={(activeSession?.points.length ?? 0) + 1}
+                    gpsReady={Boolean(currentGps)}
+                    gpsAccuracyLabel={gpsAccuracyLabel}
+                    placeLabel={livePlaceLabel}
+                    climateLabel={liveClimateLabel}
+                    isOnline={isOnline}
+                    isSunMode={isSunMode}
+                    onToggleDisplayMode={() => setDisplayMode(isSunMode ? 'night' : 'sun')}
+                    wakeLockSupported={isWakeLockSupported}
+                    keepScreenAwake={keepScreenAwake}
+                    wakeLockActive={isWakeLockActive}
+                    onToggleKeepScreenAwake={() => setKeepScreenAwake((current) => !current)}
+                    onQuickStartSession={quickStartMobileSession}
+                    onOpenSessionSetup={() => setView('session')}
+                    isSaving={isQuickCapturing}
+                    soundscapeStatus={soundscapeStatus}
+                    detectedTagPreview={draftSoundscapeClassification?.tags[0] ?? null}
+                    stagedPhotoCount={draftPhotos.length}
+                    placeDraft={pointDraft.placeName}
+                    zoomRefDraft={pointDraft.zoomTakeReference}
+                    notesDraft={pointDraft.notes}
+                    selectedTags={pointDraft.tagsText
+                      .split(',')
+                      .map((entry) => entry.trim())
+                      .filter(Boolean)}
+                    onPlaceDraftChange={(value) =>
+                      setPointDraft((previous) => ({ ...previous, placeName: value }))
+                    }
+                    onZoomRefDraftChange={(value) =>
+                      setPointDraft((previous) => ({ ...previous, zoomTakeReference: value }))
+                    }
+                    onNotesDraftChange={(value) =>
+                      setPointDraft((previous) => ({ ...previous, notes: value }))
+                    }
+                    onToggleQuickTag={togglePointDraftQuickTag}
+                    onQuickSavePoint={() => void addQuickPointToSession()}
+                    onPhotos={handleDraftPhotosInput}
+                    onListen={() => void listenAndClassifySoundscape()}
+                    onActivateGps={() => void activateGpsAndApplyToDraft()}
+                    onRefreshWeather={refreshAutomaticWeather}
+                    canRefreshWeather={canRefreshWeather}
+                    weatherLoading={weatherStatus === 'loading'}
+                    recentPoints={
+                      activeSession
+                        ? [...activeSession.points]
+                            .reverse()
+                            .map((point, idx, arr) => ({
+                              id: point.id,
+                              index: arr.length - idx,
+                              timeLabel: formatDateTime(point.createdAt, 'HH:mm'),
+                              placeName: point.placeName || 'Punto sin nombre',
+                              photoCount: point.photos.length,
+                              zoomRef: point.zoomTakeReference,
+                              topTag: point.tags[0] ?? point.soundscapeClassification?.tags[0] ?? null,
+                            }))
+                        : []
+                    }
+                    onOpenPoint={(pointId) => {
+                      if (activeSession) {
+                        openRecordView(activeSession.id, pointId);
+                      }
+                    }}
+                    onCloseSession={() => void closeActiveSession()}
+                  />
+                ) : !activeSession ? (
                   <div className="panel empty-state-card">
                     <p className="display-heading text-3xl">No hay una salida activa</p>
                     <p className="module-copy text-sm">
@@ -9982,7 +10095,7 @@ export default function App() {
                     icon={item.icon}
                     compact
                     priority={item.view === 'point' && Boolean(activeSession)}
-                    locked={item.view === 'point' && !activeSession}
+                    locked={false}
                     onClick={item.onClick}
                   />
                 </li>

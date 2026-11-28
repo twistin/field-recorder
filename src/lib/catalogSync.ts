@@ -7,7 +7,7 @@ import {
 import type { FieldSession } from '../types/fieldSessions';
 
 export const CATALOG_API_UNAVAILABLE_MESSAGE =
-  'La API del catálogo no está disponible en este entorno. Usa `vercel dev` o despliega la app con las rutas /api/catalog activas.';
+  'La API del catálogo no está disponible en este entorno. Usa vercel dev o despliega la app con las rutas /api/catalog activas.';
 
 export class CatalogApiUnavailableError extends Error {
   constructor(message = CATALOG_API_UNAVAILABLE_MESSAGE) {

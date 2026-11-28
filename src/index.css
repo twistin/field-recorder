@@ -9864,15 +9864,20 @@ body {
 }
 
 .mytracks-mobile-map-card__actions {
-  flex-wrap: wrap;
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0.45rem;
 }
 
+.mytracks-mobile-map-card__actions .ui-button:first-child {
+  grid-column: 1 / -1;
+}
+
 .mytracks-mobile-map-card__actions .ui-button {
-  flex: 1 1 auto;
+  width: 100%;
   white-space: nowrap;
-  min-height: 36px;
-  padding-inline: 0.7rem !important;
+  min-height: 38px;
+  padding-inline: 0.75rem !important;
 }
 
 /* Mobile dock night/sun surface contrast */
@@ -10095,4 +10100,408 @@ body {
   font-size: 1rem;
   line-height: 1;
   cursor: pointer;
+}
+
+/* ==========================================================================
+   iPhone Pro Field Capture UX (Mobile-first, thumb-ergonomic, zero prose)
+   ========================================================================== */
+
+.layout-log--iphone {
+  padding-top: 0.25rem;
+}
+
+.iphone-field-deck {
+  display: grid;
+  gap: 0.85rem;
+}
+
+.iphone-field-hud {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.65rem 0.8rem;
+  border: 1px solid var(--surface-border-subtle);
+  border-radius: 14px;
+  background: var(--surface-foundation-card);
+}
+
+.iphone-field-hud__title {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  min-width: 0;
+}
+
+.iphone-field-hud__title strong {
+  display: block;
+  font-size: 0.92rem;
+  line-height: 1.15;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.iphone-field-hud__title small {
+  display: block;
+  font-size: 0.72rem;
+  color: var(--text-meta);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.iphone-field-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--text-meta);
+  flex-shrink: 0;
+}
+
+.iphone-field-dot.is-live {
+  background: #22c55e;
+  box-shadow: 0 0 0 4px rgba(34, 197, 94, 0.2);
+}
+
+.iphone-field-hud__pills {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-shrink: 0;
+}
+
+.iphone-hud-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.35rem 0.58rem;
+  border: 1px solid var(--surface-border-default);
+  border-radius: 999px;
+  background: var(--surface-foundation-passive);
+  color: var(--text-support);
+  font: 600 0.72rem/1 "IBM Plex Mono", monospace;
+  white-space: nowrap;
+}
+
+.iphone-hud-pill.is-ok {
+  color: #16a34a;
+  border-color: rgba(22, 163, 74, 0.35);
+}
+
+.iphone-hud-pill.is-offline {
+  color: #d97706;
+  border-color: rgba(217, 119, 6, 0.35);
+}
+
+.iphone-hud-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.1rem;
+  height: 2.1rem;
+  border: 1px solid var(--surface-border-default);
+  border-radius: 999px;
+  background: var(--surface-foundation-passive);
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.iphone-hud-icon.is-active {
+  border-color: var(--ember);
+  color: var(--ember);
+}
+
+.iphone-idle-card {
+  display: grid;
+  gap: 0.85rem;
+  padding: 1.5rem 1.2rem;
+  border: 1px solid var(--surface-border-default);
+  border-radius: 20px;
+  background: var(--surface-foundation-card);
+  text-align: center;
+}
+
+.iphone-idle-card__eyebrow {
+  margin: 0;
+  font: 700 0.7rem/1 "IBM Plex Mono", monospace;
+  letter-spacing: 0.14em;
+  color: var(--ember);
+}
+
+.iphone-idle-card__title {
+  margin: 0;
+  font: 700 1.55rem/1.1 "Sora", sans-serif;
+  color: var(--ink);
+}
+
+.iphone-idle-card__sub {
+  margin: 0 auto;
+  max-width: 28ch;
+  font-size: 0.88rem;
+  color: var(--text-support);
+}
+
+.iphone-context-strip {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) auto;
+  gap: 0.45rem;
+}
+
+.iphone-context-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-width: 0;
+  padding: 0.5rem 0.65rem;
+  border: 1px solid var(--surface-border-subtle);
+  border-radius: 12px;
+  background: var(--surface-foundation-card);
+  color: var(--ink);
+  font-size: 0.78rem;
+  font-weight: 500;
+  text-align: left;
+}
+
+.iphone-context-chip span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.iphone-context-chip.is-mono {
+  font-family: "IBM Plex Mono", monospace;
+  font-weight: 600;
+  color: var(--ember);
+}
+
+.iphone-primary-trigger {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem;
+  width: 100%;
+  min-height: 4.1rem;
+  padding: 0.9rem 1.15rem;
+  border: 0;
+  border-radius: 18px;
+  background: linear-gradient(135deg, #ff8a3d 0%, #d65a1b 100%);
+  color: #ffffff;
+  font: 700 1.05rem/1.15 "Sora", sans-serif;
+  box-shadow: 0 12px 26px rgba(214, 90, 27, 0.32);
+  cursor: pointer;
+  transition: transform 120ms ease, opacity 120ms ease;
+}
+
+.iphone-primary-trigger:active {
+  transform: scale(0.98);
+}
+
+.iphone-primary-trigger:disabled {
+  opacity: 0.65;
+}
+
+.iphone-primary-trigger__meta {
+  font-style: normal;
+  font: 600 0.74rem/1 var(--font-sans);
+  opacity: 0.92;
+}
+
+.iphone-secondary-link {
+  border: 0;
+  background: transparent;
+  color: var(--text-support);
+  font-size: 0.85rem;
+  font-weight: 600;
+  padding: 0.4rem;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.iphone-tool-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.55rem;
+}
+
+.iphone-tool-tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  min-height: 4.7rem;
+  padding: 0.7rem 0.45rem;
+  border: 1px solid var(--surface-border-default);
+  border-radius: 16px;
+  background: var(--surface-foundation-card);
+  color: var(--ink);
+  font-size: 0.78rem;
+  font-weight: 600;
+  text-align: center;
+  cursor: pointer;
+}
+
+.iphone-tool-tile.is-active {
+  border-color: var(--ember);
+  background: var(--interactive-selected-background);
+}
+
+.iphone-tool-tile.is-listening {
+  border-color: #22c55e;
+  color: #16a34a;
+}
+
+.iphone-tool-badge {
+  position: absolute;
+  top: 0.45rem;
+  right: 0.45rem;
+  min-width: 1.25rem;
+  height: 1.25rem;
+  padding: 0 0.3rem;
+  border-radius: 999px;
+  background: var(--ember);
+  color: #ffffff;
+  font: 700 0.68rem/1.25rem "IBM Plex Mono", monospace;
+}
+
+.iphone-details-sheet {
+  display: grid;
+  gap: 0.8rem;
+  padding: 0.9rem;
+  border: 1px solid var(--surface-border-default);
+  border-radius: 16px;
+  background: var(--surface-foundation-card);
+}
+
+.iphone-tag-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.iphone-tag-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.42rem 0.7rem;
+  border: 1px solid var(--surface-border-default);
+  border-radius: 999px;
+  background: var(--surface-foundation-passive);
+  color: var(--text-support);
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.iphone-tag-chip.is-selected {
+  background: var(--ember);
+  border-color: var(--ember);
+  color: #ffffff;
+}
+
+.iphone-details-fields {
+  display: grid;
+  gap: 0.6rem;
+}
+
+.iphone-details-fields label {
+  display: grid;
+  gap: 0.25rem;
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--text-meta);
+}
+
+.iphone-point-feed {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.85rem;
+  border: 1px solid var(--surface-border-subtle);
+  border-radius: 16px;
+  background: var(--surface-foundation-card);
+}
+
+.iphone-point-feed__header,
+.iphone-empty-feed {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: 0.8rem;
+  color: var(--text-support);
+}
+
+.iphone-empty-feed {
+  padding: 0.75rem 0.9rem;
+  border: 1px dashed var(--surface-border-default);
+  border-radius: 14px;
+}
+
+.iphone-close-session {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.35rem 0.65rem;
+  border: 1px solid rgba(220, 38, 38, 0.35);
+  border-radius: 999px;
+  background: rgba(220, 38, 38, 0.1);
+  color: #ef4444;
+  font-size: 0.74rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.iphone-point-feed__list {
+  display: grid;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.iphone-point-row {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  width: 100%;
+  padding: 0.55rem 0.65rem;
+  border: 1px solid var(--surface-border-subtle);
+  border-radius: 12px;
+  background: var(--surface-foundation-passive);
+  text-align: left;
+  cursor: pointer;
+}
+
+.iphone-point-row__num {
+  font: 700 0.78rem/1 "IBM Plex Mono", monospace;
+  color: var(--ember);
+  flex-shrink: 0;
+}
+
+.iphone-point-row__body {
+  min-width: 0;
+  display: grid;
+  gap: 0.12rem;
+}
+
+.iphone-point-row__body strong {
+  font-size: 0.85rem;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.iphone-point-row__body small {
+  font-size: 0.72rem;
+  color: var(--text-meta);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
