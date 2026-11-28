@@ -1,6 +1,6 @@
 import { format } from 'date-fns';
 import { es } from 'date-fns/locale';
-import type { FieldSession, SessionPoint } from '../types/fieldSessions';
+import type { FieldSession, SessionAudioTake, SessionPoint } from '../types/fieldSessions';
 
 export interface FieldSessionExportSummary {
   exportedAudioCount: number;
@@ -486,6 +486,8 @@ export async function exportFieldSessionPackage(session: FieldSession): Promise<
   );
 
   zip.file(`${sessionFolder}/takes/takes.csv`, buildTakesCsv(session));
+  zip.file(`${sessionFolder}/session.geojson`, buildSessionGeoJson(session));
+  zip.file(`${sessionFolder}/session.gpx`, buildSessionGpx(session));
 
   for (const [takeIndex, take] of session.audioTakes.entries()) {
     const audioBlob = await resolveStoredBlob(take);
@@ -494,10 +496,10 @@ export async function exportFieldSessionPackage(session: FieldSession): Promise<
       continue;
     }
 
-    const extension = audioExtensionFromTake(take.fileName, take.mimeType);
-    const safeFileName = slugifyForFile(take.fileName.replace(/\.[^/.]+$/, ''));
+    const linkedPoint = session.points.find((point) => point.id === take.associatedPointId) ?? null;
+    const ucsName = buildUcsAudioFileName(session, take, linkedPoint);
     zip.file(
-      `${sessionFolder}/takes/files/${String(takeIndex + 1).padStart(3, '0')}-${safeFileName}.${extension}`,
+      `${sessionFolder}/takes/files/${String(takeIndex + 1).padStart(3, '0')}-${ucsName}`,
       audioBlob,
     );
     exportedAudioCount += 1;
@@ -576,6 +578,177 @@ export function exportSessionPointKml(session: FieldSession, point: SessionPoint
     new Blob([buildPointKml(session, point)], {
       type: 'application/vnd.google-earth.kml+xml;charset=utf-8',
     }),
+    fileName,
+  );
+}
+
+function inferUcsCatId(point: SessionPoint | null, take: SessionAudioTake): string {
+  const haystack = [
+    point?.habitat ?? '',
+    point?.placeName ?? '',
+    ...(point?.tags ?? []),
+    ...(point?.soundscapeClassification?.tags ?? []),
+    take.takeNotes,
+  ]
+    .join(' ')
+    .toLocaleLowerCase();
+
+  if (/(ave|pájaro|pajaro|bird|mirlo|petirrojo|gaviota)/.test(haystack)) return 'BIRDSong';
+  if (/(mar|costa|ola|playa|río|rio|agua|ocean|water|lluvia|rain)/.test(haystack)) return 'WATROcn';
+  if (/(bosque|monte|árbol|arbol|forest|selva|parque)/.test(haystack)) return 'AMBForst';
+  if (/(ciudad|tráfico|trafico|calle|urbano|city|traffic)/.test(haystack)) return 'AMBCity';
+  if (/(viento|wind|tormenta|storm)/.test(haystack)) return 'WINDGen';
+  return 'AMBGen';
+}
+
+function sanitizeUcsSegment(value: string, fallback: string): string {
+  const cleaned = value
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-zA-Z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 42);
+  return cleaned || fallback;
+}
+
+/**
+ * Builds a Universal Category System (UCS) compatible filename:
+ * CatID_FXName_CreatorID_SourceID.ext
+ */
+export function buildUcsAudioFileName(
+  session: FieldSession,
+  take: SessionAudioTake,
+  point: SessionPoint | null = null,
+): string {
+  const catId = inferUcsCatId(point, take);
+  const fxName = sanitizeUcsSegment(
+    point?.placeName || point?.habitat || session.name,
+    'FieldTake',
+  );
+  const creatorId = sanitizeUcsSegment(session.projectName || 'FieldAtlas', 'FieldAtlas');
+  const sourceId = sanitizeUcsSegment(
+    take.detectedReference || take.fileName.replace(/\.[^/.]+$/, ''),
+    'ZOOMH6',
+  );
+  const extension = audioExtensionFromTake(take.fileName, take.mimeType);
+  return `${catId}_${fxName}_${creatorId}_${sourceId}.${extension}`;
+}
+
+export function buildSessionGeoJson(session: FieldSession): string {
+  const sortedPoints = [...session.points].sort(
+    (left, right) => new Date(left.createdAt).getTime() - new Date(right.createdAt).getTime(),
+  );
+
+  const features: Array<Record<string, unknown>> = [];
+
+  if (sortedPoints.length >= 2) {
+    features.push({
+      type: 'Feature',
+      geometry: {
+        type: 'LineString',
+        coordinates: sortedPoints.map((point) => [point.gps.lon, point.gps.lat]),
+      },
+      properties: {
+        kind: 'session-track',
+        sessionId: session.id,
+        name: session.name,
+        region: session.region,
+        startedAt: session.startedAt,
+        endedAt: session.endedAt ?? null,
+        pointCount: sortedPoints.length,
+        audioTakeCount: session.audioTakes.length,
+      },
+    });
+  }
+
+  for (const point of sortedPoints) {
+    features.push({
+      type: 'Feature',
+      geometry: {
+        type: 'Point',
+        coordinates: [point.gps.lon, point.gps.lat],
+      },
+      properties: {
+        kind: 'session-point',
+        id: point.id,
+        sessionId: session.id,
+        placeName: point.placeName,
+        habitat: point.habitat,
+        createdAt: point.createdAt,
+        observedWeather: point.observedWeather,
+        automaticWeather: point.automaticWeather?.summary ?? null,
+        tags: point.tags,
+        notes: point.notes,
+        zoomTakeReference: point.zoomTakeReference,
+        accuracyMeters: point.gps.accuracy,
+      },
+    });
+  }
+
+  return JSON.stringify(
+    {
+      type: 'FeatureCollection',
+      name: session.name,
+      features,
+    },
+    null,
+    2,
+  );
+}
+
+export function buildSessionGpx(session: FieldSession): string {
+  const sortedPoints = [...session.points].sort(
+    (left, right) => new Date(left.createdAt).getTime() - new Date(right.createdAt).getTime(),
+  );
+
+  const waypoints = sortedPoints
+    .map(
+      (point) => `  <wpt lat="${point.gps.lat}" lon="${point.gps.lon}">
+    <time>${escapeXmlValue(point.createdAt)}</time>
+    <name>${escapeXmlValue(point.placeName || point.zoomTakeReference || point.id)}</name>
+    <desc>${escapeXmlValue([point.habitat, point.observedWeather, point.notes].filter(Boolean).join(' · '))}</desc>
+  </wpt>`,
+    )
+    .join('\n');
+
+  const trackPoints = sortedPoints
+    .map(
+      (point) => `      <trkpt lat="${point.gps.lat}" lon="${point.gps.lon}">
+        <time>${escapeXmlValue(point.createdAt)}</time>
+      </trkpt>`,
+    )
+    .join('\n');
+
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="Field Recorder Atlas" xmlns="http://www.topografix.com/GPX/1/1">
+  <metadata>
+    <name>${escapeXmlValue(session.name)}</name>
+    <desc>${escapeXmlValue(session.region || session.notes)}</desc>
+    <time>${escapeXmlValue(session.startedAt)}</time>
+  </metadata>
+${waypoints}
+  <trk>
+    <name>${escapeXmlValue(session.name)}</name>
+    <trkseg>
+${trackPoints}
+    </trkseg>
+  </trk>
+</gpx>
+`;
+}
+
+export function exportSessionGeoJson(session: FieldSession): void {
+  const fileName = `${slugifyForFile(session.name)}.geojson`;
+  downloadBlob(
+    new Blob([buildSessionGeoJson(session)], { type: 'application/geo+json;charset=utf-8' }),
+    fileName,
+  );
+}
+
+export function exportSessionGpx(session: FieldSession): void {
+  const fileName = `${slugifyForFile(session.name)}.gpx`;
+  downloadBlob(
+    new Blob([buildSessionGpx(session)], { type: 'application/gpx+xml;charset=utf-8' }),
     fileName,
   );
 }
