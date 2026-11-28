@@ -1,4 +1,4 @@
-import { Camera, CloudRain, LocateFixed, MapPin, Mic, Sparkles } from 'lucide-react';
+import { Camera, CloudRain, LocateFixed, MapPin, Mic, Sparkles, Sun } from 'lucide-react';
 import type React from 'react';
 
 import { FieldStatusBar, type FieldStatusBarProps } from './FieldStatusBar';
@@ -25,6 +25,10 @@ export type QuickCapturePanelProps = FieldStatusBarProps & {
   canRefreshPlace: boolean;
   canRefreshWeather: boolean;
   weatherLoading: boolean;
+  wakeLockSupported?: boolean;
+  keepScreenAwake?: boolean;
+  wakeLockActive?: boolean;
+  onToggleKeepScreenAwake?: () => void;
   mobile?: boolean;
 };
 
@@ -50,6 +54,10 @@ export function QuickCapturePanel({
   canRefreshPlace,
   canRefreshWeather,
   weatherLoading,
+  wakeLockSupported = false,
+  keepScreenAwake = false,
+  wakeLockActive = false,
+  onToggleKeepScreenAwake,
   mobile = false,
   ...statusProps
 }: QuickCapturePanelProps) {
@@ -82,6 +90,17 @@ export function QuickCapturePanel({
       <div className="capture-mobile-toolbar">
         <button type="button" onClick={onRefreshPlace} disabled={!canRefreshPlace} className="ui-button ui-button-ghost"><MapPin className="h-4 w-4" aria-hidden="true" /> Releer ubicación</button>
         <button type="button" onClick={onRefreshWeather} disabled={!canRefreshWeather || weatherLoading} aria-busy={weatherLoading} className="ui-button ui-button-ghost"><CloudRain className="h-4 w-4" aria-hidden="true" /> Actualizar clima</button>
+        {wakeLockSupported && onToggleKeepScreenAwake ? (
+          <button
+            type="button"
+            onClick={onToggleKeepScreenAwake}
+            aria-pressed={keepScreenAwake}
+            className="ui-button ui-button-ghost"
+          >
+            <Sun className="h-4 w-4" aria-hidden="true" />{' '}
+            {keepScreenAwake ? (wakeLockActive ? 'Pantalla fija' : 'Mantener pantalla') : 'Pantalla auto'}
+          </button>
+        ) : null}
       </div>
     </div>
   );

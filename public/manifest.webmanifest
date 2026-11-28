@@ -1,0 +1,20 @@
+{
+  "name": "Field Recorder Atlas",
+  "short_name": "Field Atlas",
+  "description": "Cuaderno de campo offline para salidas de grabación de soundscapes, puntos GPS, clima, fotos y tomas Zoom H6.",
+  "lang": "es",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0e141c",
+  "theme_color": "#0e141c",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
