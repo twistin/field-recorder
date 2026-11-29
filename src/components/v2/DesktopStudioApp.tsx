@@ -10,13 +10,14 @@ import {
   LocateFixed,
   MoonStar,
   Plus,
+  RefreshCw,
   Sparkles,
   Square,
   SunMedium,
   Trash2,
   Upload,
 } from 'lucide-react';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { AcousticInspectorPlayer } from '../AcousticInspectorPlayer';
 import { FieldActivityMap } from '../FieldActivityMap';
@@ -29,8 +30,47 @@ import {
 } from '../SoundscapeFilterToolbar';
 import { UnlinkedZoomTray } from '../UnlinkedZoomTray';
 import { formatShortDate, type FieldAtlasStore } from '../../hooks/useFieldAtlasStore';
+import { resolveRemoteAssetUrl } from '../../lib/catalogMerge';
 import { formatStorageBytes } from '../../lib/storageQuota';
+import type { SessionPhoto } from '../../types/fieldSessions';
 import { LiveLevelMeter } from './LiveLevelMeter';
+
+function PointPhotoThumb({ photo }: { photo: SessionPhoto; key?: string }) {
+  const [src, setSrc] = useState<string | null>(() => resolveRemoteAssetUrl(photo));
+
+  useEffect(() => {
+    if (photo.blob.size > 0) {
+      const objectUrl = URL.createObjectURL(photo.blob);
+      setSrc(objectUrl);
+      return () => URL.revokeObjectURL(objectUrl);
+    }
+    setSrc(resolveRemoteAssetUrl(photo));
+    return undefined;
+  }, [photo]);
+
+  if (!src) return null;
+  return (
+    <a
+      href={src}
+      target="_blank"
+      rel="noreferrer"
+      style={{
+        display: 'block',
+        borderRadius: '6px',
+        overflow: 'hidden',
+        border: '1px solid var(--border-hairline)',
+        aspectRatio: '4 / 3',
+        background: 'var(--bg-chassis)',
+      }}
+    >
+      <img
+        src={src}
+        alt={photo.fileName}
+        style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+      />
+    </a>
+  );
+}
 
 const DESKTOP_TAGS = [
   'AVES',
@@ -235,9 +275,17 @@ export function DesktopStudioApp({ store }: { store: FieldAtlasStore }) {
               <HardDrive className="inline h-3 w-3" />{' '}
               {store.storageQuota ? formatStorageBytes(store.storageQuota.usageBytes) : 'LOCAL'}
             </span>
-            <span className={`v2-pill ${store.isOnline ? 'is-ok' : ''}`}>
-              {store.isOnline ? 'ONLINE' : 'OFFLINE'}
-            </span>
+            <button
+              type="button"
+              className={`v2-pill ${store.isOnline ? 'is-ok' : ''}`}
+              onClick={() => void store.syncAllNow()}
+              disabled={!store.isOnline || store.busyAction === 'sync-all'}
+              style={{ cursor: 'pointer' }}
+              title="Sincronizar con iPhone / Catálogo"
+            >
+              <RefreshCw className="h-3 w-3" aria-hidden="true" />
+              {store.busyAction === 'sync-all' ? 'SYNC…' : store.isOnline ? 'SYNC' : 'OFFLINE'}
+            </button>
           </div>
           {store.releasableBlobs.totalBytes > 0 ? (
             <button
@@ -726,6 +774,13 @@ export function DesktopStudioApp({ store }: { store: FieldAtlasStore }) {
             ) : null}
             {store.selectedPoint.notes ? (
               <p className="module-copy">{store.selectedPoint.notes}</p>
+            ) : null}
+            {store.selectedPoint.photos.length > 0 ? (
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.4rem' }}>
+                {store.selectedPoint.photos.map((ph) => (
+                  <PointPhotoThumb key={ph.id} photo={ph} />
+                ))}
+              </div>
             ) : null}
             <div className="v2-bar">
               <button

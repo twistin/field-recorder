@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 
+import { resolveRemoteAssetUrl } from '../lib/catalogMerge';
 import { listFieldSessions } from '../lib/fieldSessionsDb';
 import { listStoredRecordings } from '../lib/recordingsDb';
 import type {
@@ -102,11 +103,13 @@ async function findLocalBlob(id: string): Promise<Blob | null> {
     listFieldSessions(),
   ]);
   const recording = storedRecordings.find((item) => item.id === id);
-  if (recording?.audioBlob instanceof Blob) return recording.audioBlob;
+  if (recording?.audioBlob instanceof Blob && recording.audioBlob.size > 0) {
+    return recording.audioBlob;
+  }
 
   for (const session of sessions) {
     const take = session.audioTakes.find((item) => item.id === id);
-    if (take?.blob instanceof Blob) return take.blob;
+    if (take?.blob instanceof Blob && take.blob.size > 0) return take.blob;
   }
   return null;
 }
@@ -222,20 +225,42 @@ export function AcousticInspectorPlayer({
     setMarkerDraft('');
 
     async function resolve() {
-      const directBlob = isSessionAudioTake(selectedTake) ? selectedTake.blob : null;
+      const directBlob =
+        isSessionAudioTake(selectedTake) && selectedTake.blob.size > 0
+          ? selectedTake.blob
+          : null;
       const localBlob = directBlob ?? (await findLocalBlob(selectedTake.id).catch(() => null));
       if (disposed) return;
 
-      if (localBlob instanceof Blob) {
+      if (localBlob instanceof Blob && localBlob.size > 0) {
         ownedUrl = URL.createObjectURL(localBlob);
         setResolvedAudio({ blob: localBlob, url: ownedUrl });
         setIsLoadingAudio(false);
         return;
       }
-      if (blobUrl) {
-        setResolvedAudio({ blob: new Blob(), url: blobUrl });
+
+      const remoteUrl =
+        blobUrl || (isSessionAudioTake(selectedTake) ? resolveRemoteAssetUrl(selectedTake) : null);
+      if (remoteUrl) {
+        try {
+          const res = await fetch(remoteUrl);
+          if (res.ok && !disposed) {
+            const fetchedBlob = await res.blob();
+            if (fetchedBlob.size > 0) {
+              ownedUrl = URL.createObjectURL(fetchedBlob);
+              setResolvedAudio({ blob: fetchedBlob, url: ownedUrl });
+              setIsLoadingAudio(false);
+              return;
+            }
+          }
+        } catch {
+          // Fallback to direct media URL streaming below.
+        }
+        if (!disposed) {
+          setResolvedAudio({ blob: new Blob(), url: remoteUrl });
+        }
       }
-      setIsLoadingAudio(false);
+      if (!disposed) setIsLoadingAudio(false);
     }
 
     void resolve();

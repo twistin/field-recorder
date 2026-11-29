@@ -1,6 +1,7 @@
 node_modules/
 build/
-dist/
+dist
+.local-dev-sync/
 coverage/
 playwright-report/
 test-results/

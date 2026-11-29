@@ -10,6 +10,7 @@ import {
   LocateFixed,
   MoonStar,
   Plus,
+  RefreshCw,
   Sparkles,
   Square,
   Sun,
@@ -107,9 +108,16 @@ export function MobileInstrumentApp({ store }: { store: FieldAtlasStore }) {
               </span>
             </button>
 
-            <span className={`v2-pill ${store.isOnline ? 'is-ok' : ''}`}>
-              {store.isOnline ? 'NET' : 'OFF'}
-            </span>
+            <button
+              type="button"
+              className={`v2-pill ${store.isOnline ? 'is-ok' : ''}`}
+              onClick={() => void store.syncAllNow()}
+              disabled={!store.isOnline || store.busyAction === 'sync-all'}
+              aria-label="Sincronizar salidas con la nube"
+            >
+              <RefreshCw className="h-3 w-3" aria-hidden="true" />
+              <span>{store.busyAction === 'sync-all' ? 'SYNC…' : store.isOnline ? 'SYNC' : 'OFF'}</span>
+            </button>
 
             {store.wakeLock.supported && store.activeSession ? (
               <button

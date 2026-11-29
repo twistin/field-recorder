@@ -4,10 +4,16 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { v4 as uuidv4 } from 'uuid';
 
 import {
+  fetchCatalogSessionRemote,
   isCatalogApiUnavailableError,
   listCatalogSessionsRemote,
   syncSessionToCatalog,
 } from '../lib/catalogSync';
+import {
+  mergeCatalogIntoLocalSession,
+  shouldFetchRemoteSession,
+  uploadSessionBlobsToLocalDev,
+} from '../lib/catalogMerge';
 import { syncSessionToCloud } from '../lib/cloudSync';
 import {
   exportFieldSessionPackage,
@@ -104,6 +110,9 @@ export function useFieldAtlasStore() {
   sessionsRef.current = sessions;
   const gpsRef = useRef<GpsCoordinates | null>(null);
   gpsRef.current = currentGps;
+  const pushTimersRef = useRef<Map<string, number>>(new Map());
+  const isPullingRef = useRef(false);
+  const autoPushRef = useRef<(sessionId: string) => void>(() => {});
 
   const notify = useCallback((text: string, tone: 'ok' | 'warn' | 'err' = 'ok') => {
     setToast({ text, tone });
@@ -129,7 +138,67 @@ export function useFieldAtlasStore() {
     document.documentElement.style.colorScheme = displayMode === 'sun' ? 'light' : 'dark';
   }, [displayMode]);
 
-  // Load IndexedDB sessions + recordings on boot
+  const refreshRemoteCatalog = useCallback(
+    async (silent = true) => {
+      if (isPullingRef.current || (typeof navigator !== 'undefined' && !navigator.onLine)) {
+        return;
+      }
+      isPullingRef.current = true;
+      if (!silent) setBusyAction('pull-catalog');
+      try {
+        const summaries = await listCatalogSessionsRemote();
+        let pulledCount = 0;
+
+        for (const summary of summaries) {
+          const local = sessionsRef.current.find((s) => s.id === summary.id) ?? null;
+          if (!shouldFetchRemoteSession(summary, local)) continue;
+
+          const remotePayload = await fetchCatalogSessionRemote(summary.id);
+          const merged = mergeCatalogIntoLocalSession(remotePayload, local);
+          await saveFieldSession(merged);
+          pulledCount += 1;
+
+          setSessions((prev) => {
+            const rest = prev.filter((item) => item.id !== merged.id);
+            return [merged, ...rest].sort(
+              (a, b) => new Date(b.startedAt).getTime() - new Date(a.startedAt).getTime(),
+            );
+          });
+          setSelectedSessionId((curr) => curr ?? merged.id);
+          if (merged.status === 'active') {
+            setActiveSessionId((curr) => curr ?? merged.id);
+          }
+        }
+
+        if (!silent) {
+          notify(
+            pulledCount > 0
+              ? `Catálogo actualizado (${pulledCount} salida${pulledCount > 1 ? 's' : ''})`
+              : 'Catálogo al día',
+          );
+        } else if (pulledCount > 0) {
+          notify(`${pulledCount} salida${pulledCount > 1 ? 's' : ''} recibida${pulledCount > 1 ? 's' : ''}`);
+        }
+      } catch (err) {
+        if (!silent) {
+          notify(
+            isCatalogApiUnavailableError(err)
+              ? 'Catálogo remoto no disponible'
+              : err instanceof Error
+                ? err.message
+                : 'Error al consultar catálogo',
+            'warn',
+          );
+        }
+      } finally {
+        isPullingRef.current = false;
+        if (!silent) setBusyAction(null);
+      }
+    },
+    [notify],
+  );
+
+  // Load IndexedDB sessions + recordings on boot, then pull remote catalog
   useEffect(() => {
     let cancelled = false;
     void (async () => {
@@ -154,15 +223,37 @@ export function useFieldAtlasStore() {
       } catch {
         // Fallback to in-memory empty state if IndexedDB fails.
       }
+      if (!cancelled) {
+        await refreshRemoteCatalog(true);
+      }
     })();
-
-    // Silent remote catalog check
-    void listCatalogSessionsRemote().catch(() => []);
 
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [refreshRemoteCatalog]);
+
+  // Auto-pull remote sessions on focus/visibility & every 10s while visible
+  useEffect(() => {
+    if (!isOnline) return;
+    const onFocusOrVisible = () => {
+      if (document.visibilityState === 'visible') {
+        void refreshRemoteCatalog(true);
+      }
+    };
+    window.addEventListener('focus', onFocusOrVisible);
+    document.addEventListener('visibilitychange', onFocusOrVisible);
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void refreshRemoteCatalog(true);
+      }
+    }, 10_000);
+    return () => {
+      window.removeEventListener('focus', onFocusOrVisible);
+      document.removeEventListener('visibilitychange', onFocusOrVisible);
+      window.clearInterval(intervalId);
+    };
+  }, [isOnline, refreshRemoteCatalog]);
 
   // Online / offline listener
   useEffect(() => {
@@ -260,6 +351,7 @@ export function useFieldAtlasStore() {
       );
     });
     await saveFieldSession(withPending);
+    autoPushRef.current(withPending.id);
     return withPending;
   }, []);
 
@@ -606,49 +698,79 @@ export function useFieldAtlasStore() {
   );
 
   const syncSessionRemote = useCallback(
-    async (sessionId: string) => {
+    async (sessionId: string, silent = false) => {
       const target = sessionsRef.current.find((s) => s.id === sessionId);
-      if (!target) return;
-      setBusyAction(`sync-${sessionId}`);
+      if (!target || (typeof navigator !== 'undefined' && !navigator.onLine)) return;
+      if (!silent) setBusyAction(`sync-${sessionId}`);
       try {
-        const cloudSynced = await syncSessionToCloud({
-          ...target,
-          cloudSyncStatus: 'syncing',
-          catalogSyncStatus: 'syncing',
-        });
-        await syncSessionToCatalog(cloudSynced);
+        let sessionForCatalog: FieldSession = target;
+        let cloudStatus: FieldSession['cloudSyncStatus'] = target.cloudSyncStatus ?? 'local-only';
+
+        try {
+          sessionForCatalog = await syncSessionToCloud({
+            ...target,
+            cloudSyncStatus: 'syncing',
+            catalogSyncStatus: 'syncing',
+          });
+          cloudStatus = 'synced';
+        } catch {
+          // If Vercel Blob isn't configured (e.g. local vite dev), try local Wi-Fi blob endpoint
+          // and still proceed to catalog sync so session & points sync immediately!
+          const localUploaded = await uploadSessionBlobsToLocalDev(target).catch(() => null);
+          if (localUploaded) {
+            sessionForCatalog = localUploaded;
+            cloudStatus = 'synced';
+          }
+        }
+
+        await syncSessionToCatalog(sessionForCatalog);
+        const syncedNow = new Date().toISOString();
         const finalSession: FieldSession = {
-          ...cloudSynced,
-          cloudSyncStatus: 'synced',
+          ...sessionForCatalog,
+          cloudSyncStatus: cloudStatus,
           catalogSyncStatus: 'synced',
-          catalogSyncedAt: new Date().toISOString(),
+          catalogSyncedAt: syncedNow,
           cloudError: null,
           catalogError: null,
         };
         await saveFieldSession(finalSession);
         setSessions((prev) => prev.map((s) => (s.id === finalSession.id ? finalSession : s)));
-        notify(`Salida ${target.name} sincronizada`);
+        if (!silent) notify(`Salida ${target.name} sincronizada`);
       } catch (err) {
         const message = isCatalogApiUnavailableError(err)
-          ? 'API remota no activa en vite dev (usa Vercel)'
+          ? 'Catálogo remoto no disponible'
           : err instanceof Error
             ? err.message
             : 'Error de sincronización';
         const errored: FieldSession = {
           ...target,
-          cloudSyncStatus: 'error',
           catalogSyncStatus: 'error',
-          cloudError: message,
+          catalogError: message,
         };
         await saveFieldSession(errored);
         setSessions((prev) => prev.map((s) => (s.id === errored.id ? errored : s)));
-        notify(message, 'warn');
+        if (!silent) notify(message, 'warn');
       } finally {
-        setBusyAction(null);
+        if (!silent) setBusyAction(null);
       }
     },
     [notify],
   );
+
+  const scheduleAutoPush = useCallback(
+    (sessionId: string) => {
+      if (typeof window === 'undefined' || !navigator.onLine) return;
+      const existing = pushTimersRef.current.get(sessionId);
+      if (existing) window.clearTimeout(existing);
+      const timer = window.setTimeout(() => {
+        pushTimersRef.current.delete(sessionId);
+        void syncSessionRemote(sessionId, true);
+      }, 700);
+      pushTimersRef.current.set(sessionId, timer);
+    },
+    [syncSessionRemote],
+  );
+  autoPushRef.current = scheduleAutoPush;
 
   const analyzeTakeWithYamNet = useCallback(
     async (take: AcousticInspectorTake) => {
@@ -699,7 +821,30 @@ export function useFieldAtlasStore() {
     [notify, persistSession, recordings],
   );
 
-  // Unified SoundscapeTake rows for Desktop explorer & filters
+  // Flush pending local sessions & pull catalog when coming back online
+  useEffect(() => {
+    if (!isOnline) return;
+    for (const s of sessionsRef.current) {
+      if (s.catalogSyncStatus === 'pending' || s.catalogSyncStatus === 'local-only' || s.catalogSyncStatus === 'error') {
+        scheduleAutoPush(s.id);
+      }
+    }
+    void refreshRemoteCatalog(true);
+  }, [isOnline, refreshRemoteCatalog, scheduleAutoPush]);
+
+  const syncAllNow = useCallback(async () => {
+    setBusyAction('sync-all');
+    try {
+      for (const s of sessionsRef.current) {
+        if (s.catalogSyncStatus !== 'synced') {
+          await syncSessionRemote(s.id, true);
+        }
+      }
+      await refreshRemoteCatalog(false);
+    } finally {
+      setBusyAction(null);
+    }
+  }, [refreshRemoteCatalog, syncSessionRemote]);
   const soundscapeTakes = useMemo<SoundscapeTake[]>(() => {
     const rows: SoundscapeTake[] = [];
     for (const s of sessions) {
@@ -880,6 +1025,8 @@ export function useFieldAtlasStore() {
     importZoomFiles,
     realignSessionZoomClock,
     syncSessionRemote,
+    refreshRemoteCatalog,
+    syncAllNow,
     analyzeTakeWithYamNet,
     soundscapeTakes,
     unlinkedZoomTakes,
