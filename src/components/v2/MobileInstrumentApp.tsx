@@ -89,6 +89,7 @@ export function MobileInstrumentApp({ store }: { store: FieldAtlasStore }) {
       <header className="v2-panel" style={{ padding: '0.55rem 0.7rem' }}>
         <div className="v2-bar">
           <div className="v2-brand__name">
+            <img src="/icon-192.png" alt="" className="v2-brand__logo" width="24" height="24" />
             <span className={`v2-led ${store.activeSession ? 'is-rec' : 'is-ok'}`} />
             <span>{store.activeSession ? store.activeSession.name : 'FIELD ATLAS'}</span>
           </div>

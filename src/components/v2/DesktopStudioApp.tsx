@@ -114,6 +114,7 @@ export function DesktopStudioApp({ store }: { store: FieldAtlasStore }) {
         <div style={{ display: 'grid', gap: '0.85rem' }}>
           <div className="v2-brand">
             <div className="v2-brand__name">
+              <img src="/icon-192.png" alt="" className="v2-brand__logo" width="26" height="26" />
               <span className={`v2-led ${store.activeSession ? 'is-rec' : 'is-ok'}`} />
               <span>FIELD ATLAS</span>
             </div>

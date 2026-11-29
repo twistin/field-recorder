@@ -1,5 +1,12 @@
-const CACHE_NAME = 'field-recorder-atlas-v1';
-const APP_SHELL_URLS = ['/', '/index.html', '/manifest.webmanifest', '/icon.svg'];
+const CACHE_NAME = 'field-recorder-atlas-v2';
+const APP_SHELL_URLS = [
+  '/',
+  '/index.html',
+  '/manifest.webmanifest',
+  '/favicon.png',
+  '/apple-touch-icon.png',
+  '/icon-192.png',
+];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -48,7 +55,10 @@ self.addEventListener('fetch', (event) => {
     url.pathname.startsWith('/assets/') ||
     url.pathname.startsWith('/models/') ||
     url.pathname.startsWith('/mediapipe/') ||
-    url.pathname === '/icon.svg' ||
+    url.pathname === '/favicon.png' ||
+    url.pathname === '/apple-touch-icon.png' ||
+    url.pathname === '/icon-192.png' ||
+    url.pathname === '/icon-512.png' ||
     url.pathname === '/manifest.webmanifest';
 
   if (!isCacheableStaticAsset) return;
