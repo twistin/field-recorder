@@ -1,4 +1,4 @@
-import type { SessionAudioTake, SessionPoint } from '../types/fieldSessions';
+import type { FieldSession, SessionAudioTake, SessionPoint } from '../types/fieldSessions';
 
 const SUPPORTED_AUDIO_EXTENSIONS = ['.wav', '.bwf', '.mp3', '.m4a', '.flac'];
 
@@ -7,8 +7,8 @@ export function isSupportedImportedAudioFileName(fileName: string): boolean {
   return SUPPORTED_AUDIO_EXTENSIONS.some((extension) => lowerName.endsWith(extension));
 }
 
-function normalizeReference(value: string): string {
-  return value.toUpperCase().replace(/[^A-Z0-9]/g, '');
+function normalizeReference(value?: string | null): string {
+  return (value ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 }
 
 function getTakeIdentity(
@@ -326,4 +326,91 @@ export function mergeSessionAudioTakes(
     (left, right) =>
       new Date(left.inferredRecordedAt).getTime() - new Date(right.inferredRecordedAt).getTime(),
   );
+}
+
+export interface RoutedSessionTakes {
+  bySessionId: Record<string, SessionAudioTake[]>;
+  unmatchedCount: number;
+}
+
+/**
+ * Routes a mixed batch of Zoom H6 takes (from a single folder containing
+ * multiple outings) to the matching FieldSession based on recording timestamp
+ * vs. session [startedAt, endedAt] window and point timestamps.
+ */
+export function routeTakesToSessions(
+  takes: SessionAudioTake[],
+  sessions: Pick<FieldSession, 'id' | 'startedAt' | 'endedAt' | 'points'>[],
+  clockOffsetMs = 0,
+  fallbackSessionId?: string,
+  maxDistanceMs = 6 * 60 * 60 * 1000,
+): RoutedSessionTakes {
+  const bySessionId: Record<string, SessionAudioTake[]> = {};
+  let unmatchedCount = 0;
+
+  if (sessions.length === 0) {
+    return { bySessionId, unmatchedCount: takes.length };
+  }
+
+  for (const take of takes) {
+    const rawMs = new Date(take.inferredRecordedAt).getTime();
+    const takeMs = rawMs + clockOffsetMs;
+
+    let bestSession: (typeof sessions)[number] | null = null;
+    let bestScore = Number.POSITIVE_INFINITY;
+
+    if (Number.isFinite(rawMs)) {
+      for (const session of sessions) {
+        const startMs = new Date(session.startedAt).getTime();
+        const lastPointMs = session.points.reduce(
+          (max, pt) => Math.max(max, new Date(pt.createdAt).getTime()),
+          startMs,
+        );
+        const endMs = session.endedAt
+          ? Math.max(new Date(session.endedAt).getTime(), lastPointMs)
+          : Math.max(lastPointMs + 60 * 60 * 1000, startMs + 3 * 60 * 60 * 1000);
+
+        let distance = 0;
+        if (takeMs < startMs) {
+          distance = startMs - takeMs;
+        } else if (takeMs > endMs) {
+          distance = takeMs - endMs;
+        }
+
+        // Prefer sessions with points if distance is tied (both 0 inside window).
+        const tieBreaker = session.points.length > 0 ? 0 : 1000;
+        const score = distance + tieBreaker;
+        if (distance <= maxDistanceMs && score < bestScore) {
+          bestScore = score;
+          bestSession = session;
+        }
+      }
+    }
+
+    const targetSession =
+      bestSession ??
+      (fallbackSessionId ? sessions.find((s) => s.id === fallbackSessionId) ?? null : null);
+
+    if (!targetSession) {
+      unmatchedCount += 1;
+      continue;
+    }
+
+    if (!bestSession) {
+      unmatchedCount += 1;
+    }
+
+    const pointMatch = matchTakeToPoint(take, targetSession.points, clockOffsetMs);
+    const routedTake: SessionAudioTake = {
+      ...take,
+      ...pointMatch,
+    };
+
+    if (!bySessionId[targetSession.id]) {
+      bySessionId[targetSession.id] = [];
+    }
+    bySessionId[targetSession.id].push(routedTake);
+  }
+
+  return { bySessionId, unmatchedCount };
 }

@@ -273,5 +273,6 @@ export {
   matchZoomTakesToSessionPoints,
   mergeSessionAudioTakes,
   reconcileSessionAudioTakes,
+  routeTakesToSessions,
   shiftIsoTimestamp,
 } from './zoomImportShared';

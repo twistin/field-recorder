@@ -3,8 +3,9 @@ import { parseIxmlChunk, readWavHeaderMetadata } from '../../src/lib/zoomImport'
 import {
   estimateClockOffsetMs,
   matchZoomTakesToSessionPoints,
+  routeTakesToSessions,
 } from '../../src/lib/zoomImportShared';
-import type { SessionAudioTake, SessionPoint } from '../../src/types/fieldSessions';
+import type { FieldSession, SessionAudioTake, SessionPoint } from '../../src/types/fieldSessions';
 
 const point = (id: string, createdAt: string): SessionPoint => ({
   id,
@@ -152,5 +153,32 @@ describe('iXML metadata parsing', () => {
       note: '',
       trackNames: ['MSH6'],
     });
+  });
+});
+
+describe('routeTakesToSessions', () => {
+  it('routes mixed takes from multiple days into their matching sessions and points', () => {
+    const day1Session: Pick<FieldSession, 'id' | 'startedAt' | 'endedAt' | 'points'> = {
+      id: 's-day1',
+      startedAt: '2026-11-29T12:00:00.000Z',
+      endedAt: '2026-11-29T13:30:00.000Z',
+      points: [point('p-day1', '2026-11-29T12:15:00.000Z')],
+    };
+    const day2Session: Pick<FieldSession, 'id' | 'startedAt' | 'endedAt' | 'points'> = {
+      id: 's-day2',
+      startedAt: '2026-11-30T10:00:00.000Z',
+      endedAt: '2026-11-30T11:30:00.000Z',
+      points: [point('p-day2', '2026-11-30T10:20:00.000Z')],
+    };
+
+    const takeDay1 = take('t1', '2026-11-29T12:16:00.000Z');
+    const takeDay2 = take('t2', '2026-11-30T10:22:00.000Z');
+
+    const routed = routeTakesToSessions([takeDay1, takeDay2], [day1Session, day2Session]);
+    expect(routed.unmatchedCount).toBe(0);
+    expect(routed.bySessionId['s-day1']).toHaveLength(1);
+    expect(routed.bySessionId['s-day1'][0].associatedPointId).toBe('p-day1');
+    expect(routed.bySessionId['s-day2']).toHaveLength(1);
+    expect(routed.bySessionId['s-day2'][0].associatedPointId).toBe('p-day2');
   });
 });

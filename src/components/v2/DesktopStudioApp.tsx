@@ -99,6 +99,7 @@ export function DesktopStudioApp({ store }: { store: FieldAtlasStore }) {
   const [clockOffsetMin, setClockOffsetMin] = useState('0');
   const h6FileRef = useRef<HTMLInputElement | null>(null);
   const h6FolderRef = useRef<HTMLInputElement | null>(null);
+  const h6DistributeRef = useRef<HTMLInputElement | null>(null);
 
   const visibleTakes = useMemo(
     () => filterSoundscapeTakes(store.soundscapeTakes, filters),
@@ -162,6 +163,22 @@ export function DesktopStudioApp({ store }: { store: FieldAtlasStore }) {
           if (targetId) {
             void store.importZoomFiles(targetId, e.target.files, Number(clockOffsetMin) || 0);
           }
+          e.currentTarget.value = '';
+        }}
+      />
+
+      <input
+        ref={h6DistributeRef}
+        type="file"
+        multiple
+        {...({ webkitdirectory: '', directory: '' } as Record<string, string>)}
+        className="hidden"
+        onChange={(e) => {
+          void store.autoDistributeZoomFiles(
+            e.target.files,
+            Number(clockOffsetMin) || 0,
+            store.selectedSession?.id,
+          );
           e.currentTarget.value = '';
         }}
       />
@@ -646,6 +663,15 @@ export function DesktopStudioApp({ store }: { store: FieldAtlasStore }) {
                       title="Seleccionar FOLDER01 o carpeta completa de la SD"
                     >
                       <FolderUp className="h-3.5 w-3.5" aria-hidden="true" /> CARPETA H6
+                    </button>
+
+                    <button
+                      type="button"
+                      className="v2-btn"
+                      onClick={() => h6DistributeRef.current?.click()}
+                      title="Reparte automáticamente una carpeta mezclada entre todas tus salidas según su fecha y hora"
+                    >
+                      <Layers className="h-3.5 w-3.5" aria-hidden="true" /> REPARTIR POR FECHA
                     </button>
 
                     <div className="v2-bar" style={{ gap: '0.25rem' }}>

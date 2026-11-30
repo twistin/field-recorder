@@ -43,6 +43,7 @@ import {
   estimateClockOffsetMs,
   matchZoomTakesToSessionPoints,
   mergeSessionAudioTakes,
+  routeTakesToSessions,
 } from '../lib/zoomImport';
 import type {
   AutomaticWeatherSummary,
@@ -672,6 +673,60 @@ export function useFieldAtlasStore() {
     [notify, persistSession],
   );
 
+  const autoDistributeZoomFiles = useCallback(
+    async (fileList: FileList | null, clockOffsetMinutes = 0, fallbackSessionId?: string) => {
+      if (!fileList || fileList.length === 0) return;
+      if (sessionsRef.current.length === 0) {
+        notify('Crea o carga al menos una salida primero', 'warn');
+        return;
+      }
+
+      setBusyAction('import-h6');
+      try {
+        const files = Array.from(fileList);
+        const allTakes = await buildImportedAudioTakes(
+          files,
+          [],
+          new Date().toISOString(),
+          clockOffsetMinutes * 60_000,
+        );
+        if (allTakes.length === 0) {
+          notify('No se encontraron archivos de audio compatibles', 'warn');
+          return;
+        }
+
+        const routed = routeTakesToSessions(
+          allTakes,
+          sessionsRef.current,
+          clockOffsetMinutes * 60_000,
+          fallbackSessionId,
+        );
+
+        let updatedSessionCount = 0;
+        let totalRoutedTakes = 0;
+        for (const [sid, routedTakes] of Object.entries(routed.bySessionId)) {
+          const target = sessionsRef.current.find((s) => s.id === sid);
+          if (!target || routedTakes.length === 0) continue;
+          const merged = mergeSessionAudioTakes(target.audioTakes, routedTakes);
+          await persistSession({ ...target, audioTakes: merged });
+          updatedSessionCount += 1;
+          totalRoutedTakes += routedTakes.length;
+        }
+
+        notify(
+          `${totalRoutedTakes} tomas repartidas en ${updatedSessionCount} salida${updatedSessionCount === 1 ? '' : 's'}${
+            routed.unmatchedCount > 0 ? ` (${routed.unmatchedCount} sin coincidencia horaria)` : ''
+          }`,
+        );
+      } catch (err) {
+        notify(err instanceof Error ? err.message : 'Error al repartir tomas H6', 'err');
+      } finally {
+        setBusyAction(null);
+      }
+    },
+    [notify, persistSession],
+  );
+
   const realignSessionZoomClock = useCallback(
     async (sessionId: string, offsetMinutes?: number) => {
       const target = sessionsRef.current.find((s) => s.id === sessionId);
@@ -1052,6 +1107,7 @@ export function useFieldAtlasStore() {
     removeSession,
     logFieldPoint,
     importZoomFiles,
+    autoDistributeZoomFiles,
     realignSessionZoomClock,
     removeAudioTake,
     clearSessionZoomTakes,
