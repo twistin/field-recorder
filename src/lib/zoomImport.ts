@@ -100,7 +100,9 @@ function readBwfRecordedAt(view: DataView, offset: number, size: number): string
     return null;
   }
 
-  const parsed = new Date(`${date}T${time}Z`);
+  // BWF bext stores OriginationDate/Time as the recorder's local wall-clock time
+  // (no timezone). Parse as local time so it matches device UTC timestamps.
+  const parsed = new Date(`${date}T${time}`);
   return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString();
 }
 

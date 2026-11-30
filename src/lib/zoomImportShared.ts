@@ -343,7 +343,7 @@ export function routeTakesToSessions(
   sessions: Pick<FieldSession, 'id' | 'startedAt' | 'endedAt' | 'points'>[],
   clockOffsetMs = 0,
   fallbackSessionId?: string,
-  maxDistanceMs = 6 * 60 * 60 * 1000,
+  maxDistanceMs = 4 * 60 * 60 * 1000,
 ): RoutedSessionTakes {
   const bySessionId: Record<string, SessionAudioTake[]> = {};
   let unmatchedCount = 0;
@@ -361,26 +361,30 @@ export function routeTakesToSessions(
 
     if (Number.isFinite(rawMs)) {
       for (const session of sessions) {
-        const startMs = new Date(session.startedAt).getTime();
-        const lastPointMs = session.points.reduce(
-          (max, pt) => Math.max(max, new Date(pt.createdAt).getTime()),
-          startMs,
+        const anchorTimestamps =
+          session.points.length > 0
+            ? session.points.map((pt) => new Date(pt.createdAt).getTime())
+            : [new Date(session.startedAt).getTime()];
+
+        const minDeltaMs = anchorTimestamps.reduce(
+          (min, ts) => (Number.isFinite(ts) ? Math.min(min, Math.abs(takeMs - ts)) : min),
+          Number.POSITIVE_INFINITY,
         );
-        const endMs = session.endedAt
-          ? Math.max(new Date(session.endedAt).getTime(), lastPointMs)
-          : Math.max(lastPointMs + 60 * 60 * 1000, startMs + 3 * 60 * 60 * 1000);
 
-        let distance = 0;
-        if (takeMs < startMs) {
-          distance = startMs - takeMs;
-        } else if (takeMs > endMs) {
-          distance = takeMs - endMs;
-        }
+        // Prefer sessions that actually have points if deltas are equal,
+        // and prefer a matching ZOOM reference when within 20 minutes.
+        const pointPenalty = session.points.length > 0 ? 0 : 15 * 60 * 1000;
+        const refMatch =
+          minDeltaMs <= 20 * 60 * 1000 &&
+          session.points.some((pt) => {
+            const ptRef = normalizeReference(pt.zoomTakeReference);
+            const takeRef = normalizeReference(take.detectedReference || take.fileName);
+            return ptRef && takeRef && (takeRef.includes(ptRef) || ptRef.includes(takeRef));
+          });
+        const refBonus = refMatch ? -5 * 60 * 1000 : 0;
+        const score = minDeltaMs + pointPenalty + refBonus;
 
-        // Prefer sessions with points if distance is tied (both 0 inside window).
-        const tieBreaker = session.points.length > 0 ? 0 : 1000;
-        const score = distance + tieBreaker;
-        if (distance <= maxDistanceMs && score < bestScore) {
+        if (minDeltaMs <= maxDistanceMs && score < bestScore) {
           bestScore = score;
           bestSession = session;
         }

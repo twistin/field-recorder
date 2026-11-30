@@ -181,4 +181,25 @@ describe('routeTakesToSessions', () => {
     expect(routed.bySessionId['s-day2']).toHaveLength(1);
     expect(routed.bySessionId['s-day2'][0].associatedPointId).toBe('p-day2');
   });
+
+  it('routes takes to the closest point session even when an earlier session was closed the next day', () => {
+    const lateClosedSession: Pick<FieldSession, 'id' | 'startedAt' | 'endedAt' | 'points'> = {
+      id: 's-1209',
+      startedAt: '2026-11-29T11:09:51.000Z',
+      endedAt: '2026-11-30T09:02:37.000Z',
+      points: [point('p-1209', '2026-11-29T11:10:00.000Z')],
+    };
+    const nextSession: Pick<FieldSession, 'id' | 'startedAt' | 'endedAt' | 'points'> = {
+      id: 's-1226',
+      startedAt: '2026-11-29T11:26:25.000Z',
+      endedAt: '2026-11-29T11:50:18.000Z',
+      points: [point('p-1226', '2026-11-29T11:48:59.000Z')],
+    };
+
+    const takeFor1226 = take('ZOOM0002_LR', '2026-11-29T11:49:10.000Z');
+    const routed = routeTakesToSessions([takeFor1226], [lateClosedSession, nextSession]);
+    expect(routed.unmatchedCount).toBe(0);
+    expect(routed.bySessionId['s-1226']).toHaveLength(1);
+    expect(routed.bySessionId['s-1226'][0].associatedPointId).toBe('p-1226');
+  });
 });
