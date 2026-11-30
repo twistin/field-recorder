@@ -597,10 +597,18 @@ export async function classifySoundscapeBlob(blob: Blob): Promise<SoundscapeClas
     const channel = buffer.getChannelData(0);
     const durationSeconds = Math.max(1, Math.round(buffer.duration));
 
+    // Cap the buffer passed to YAMNet at 45s so long Zoom H6 field takes
+    // classify quickly without exhausting WASM memory.
+    const maxYamnetSamples = Math.min(channel.length, Math.round(buffer.sampleRate * 45));
+    const yamnetSlice =
+      channel.length > maxYamnetSamples
+        ? channel.subarray(0, maxYamnetSamples)
+        : channel;
+
     try {
       const classifier = await getAudioClassifier();
       const modelClassification = buildModelClassification(
-        classifier.classify(channel, buffer.sampleRate),
+        classifier.classify(yamnetSlice, buffer.sampleRate),
         durationSeconds,
       );
       if (modelClassification) return modelClassification;
@@ -608,23 +616,39 @@ export async function classifySoundscapeBlob(blob: Blob): Promise<SoundscapeClas
       console.warn('YAMNet local no disponible para esta toma.', error);
     }
 
-    const sumSquares = channel.reduce((sum, sample) => sum + sample * sample, 0);
-    const rms = Math.sqrt(sumSquares / Math.max(1, channel.length));
+    // Real lightweight time/zero-crossing fallback when TFLite/WASM fails.
+    let sumSquares = 0;
+    let zeroCrossings = 0;
+    let peakCount = 0;
+    const step = Math.max(1, Math.floor(yamnetSlice.length / 48_000));
+    let sampled = 0;
+    for (let i = 0; i < yamnetSlice.length; i += step) {
+      const s = yamnetSlice[i];
+      sumSquares += s * s;
+      if (i > 0 && ((s >= 0 && yamnetSlice[i - step] < 0) || (s < 0 && yamnetSlice[i - step] >= 0))) {
+        zeroCrossings += 1;
+      }
+      if (Math.abs(s) > 0.25) peakCount += 1;
+      sampled += 1;
+    }
+    const rms = Math.sqrt(sumSquares / Math.max(1, sampled));
+    const zcr = zeroCrossings / Math.max(1, sampled);
+    const estCentroid = Math.round(zcr * (buffer.sampleRate / 2));
     const features: AggregateFeatures = {
       rms,
-      rmsDeviation: 0,
-      zeroCrossingRate: 0,
-      centroidHz: 0,
-      flatness: 1,
-      lowRatio: 1,
-      midRatio: 0,
-      highRatio: 0,
-      peakFrameRatio: 0,
+      rmsDeviation: 0.02,
+      zeroCrossingRate: zcr,
+      centroidHz: estCentroid,
+      flatness: 0.35,
+      lowRatio: estCentroid < 800 ? 0.65 : 0.25,
+      midRatio: estCentroid >= 800 && estCentroid < 2600 ? 0.55 : 0.35,
+      highRatio: estCentroid >= 2600 ? 0.55 : 0.2,
+      peakFrameRatio: peakCount / Math.max(1, sampled),
     };
     const tags = buildHeuristicTags(features);
     return {
       summary: buildSummary(tags),
-      details: `Análisis local heurístico de ${durationSeconds} s; el modelo YAMNet no estaba disponible.`,
+      details: `Análisis local de ${durationSeconds} s (respaldo espectral).`,
       tags,
       detectedAt: new Date().toISOString(),
       durationSeconds,

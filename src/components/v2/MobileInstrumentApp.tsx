@@ -623,6 +623,14 @@ export function MobileInstrumentApp({ store }: { store: FieldAtlasStore }) {
               {store.inspectedTake ? (
                 <AcousticInspectorPlayer
                   selectedTake={store.inspectedTake}
+                  classification={
+                    'fileName' in store.inspectedTake
+                      ? (store.selectedSession?.points.find(
+                          (p) => p.id === store.inspectedTake?.id || p.id === (store.inspectedTake as { associatedPointId?: string | null }).associatedPointId,
+                        )?.soundscapeClassification ?? null)
+                      : store.inspectedTake.acoustics.classification
+                  }
+                  isAnalyzing={store.busyAction === `yamnet-${store.inspectedTake.id}`}
                   onAnalyzeWithYamNet={store.analyzeTakeWithYamNet}
                 />
               ) : null}

@@ -18,10 +18,13 @@ export type AcousticInspectorTake = SoundscapeTake | SessionAudioTake;
 
 export interface AcousticInspectorPlayerProps {
   selectedTake: AcousticInspectorTake;
+  /** Classification stored on the linked point (for SessionAudioTake). */
+  classification?: SoundscapeClassification | null;
   /** A remote or already-created URL can be supplied by a catalog/media layer. */
   blobUrl?: string | null;
   /** Optional adapter for a later YAMNet connection. */
-  onAnalyzeWithYamNet?: (take: AcousticInspectorTake) => void;
+  onAnalyzeWithYamNet?: (take: AcousticInspectorTake) => void | Promise<void>;
+  isAnalyzing?: boolean;
   yamnetClasses?: AcousticInspectorYamnetClass[];
   className?: string;
 }
@@ -188,8 +191,10 @@ async function buildDecodedVisuals(blob: Blob): Promise<DecodedVisuals> {
 
 export function AcousticInspectorPlayer({
   selectedTake,
+  classification: externalClassification = null,
   blobUrl,
   onAnalyzeWithYamNet,
+  isAnalyzing = false,
   yamnetClasses = [],
   className = '',
 }: AcousticInspectorPlayerProps) {
@@ -333,7 +338,7 @@ export function AcousticInspectorPlayer({
     }
   }, [currentTime, duration, spectrogram, visualMode]);
 
-  const classification = classificationFor(selectedTake);
+  const classification = externalClassification ?? classificationFor(selectedTake);
   const topClasses = useMemo(() => {
     if (yamnetClasses.length) return yamnetClasses.slice(0, 5);
     return (classification?.tags ?? []).slice(0, 5).map((label, index, tags) => ({
@@ -619,8 +624,18 @@ export function AcousticInspectorPlayer({
       </div>
 
       {hasLocalAudio && onAnalyzeWithYamNet ? (
-        <button type="button" className="acoustic-inspector__analyze" onClick={() => onAnalyzeWithYamNet(selectedTake)}>
-          {classification || yamnetClasses.length > 0 ? 'Reanalizar con YAMNet' : 'Analizar con YAMNet'}
+        <button
+          type="button"
+          className="acoustic-inspector__analyze"
+          disabled={isAnalyzing}
+          aria-busy={isAnalyzing}
+          onClick={() => void onAnalyzeWithYamNet(selectedTake)}
+        >
+          {isAnalyzing
+            ? 'Analizando con YAMNet…'
+            : classification || yamnetClasses.length > 0
+              ? 'Reanalizar con YAMNet'
+              : 'Analizar con YAMNet'}
         </button>
       ) : null}
     </section>

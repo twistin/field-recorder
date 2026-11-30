@@ -33,8 +33,18 @@ import { UnlinkedZoomTray } from '../UnlinkedZoomTray';
 import { formatShortDate, type FieldAtlasStore } from '../../hooks/useFieldAtlasStore';
 import { resolveRemoteAssetUrl } from '../../lib/catalogMerge';
 import { formatStorageBytes } from '../../lib/storageQuota';
-import type { SessionPhoto } from '../../types/fieldSessions';
+import { getZoomH6Channel } from '../../lib/zoomImportShared';
+import type { SessionAudioTake, SessionPhoto } from '../../types/fieldSessions';
 import { LiveLevelMeter } from './LiveLevelMeter';
+
+function formatTakeMicBadge(take: SessionAudioTake): string {
+  if (take.inputSetup.includes('iPhone')) return 'SLATE';
+  const ch = getZoomH6Channel(take.fileName);
+  if (ch === 'LR') return 'XY · ST';
+  if (ch === 'Tr1') return 'MKE600 · IN1';
+  if (ch) return ch.toUpperCase();
+  return take.channels === 2 ? 'ST' : 'MONO';
+}
 
 function PointPhotoThumb({ photo }: { photo: SessionPhoto; key?: string }) {
   const [src, setSrc] = useState<string | null>(() => resolveRemoteAssetUrl(photo));
@@ -785,6 +795,9 @@ export function DesktopStudioApp({ store }: { store: FieldAtlasStore }) {
                             onClick={() => store.setInspectedTake(take)}
                           >
                             <span className="v2-log-row__title">{take.fileName}</span>
+                            <span className="v2-pill" style={{ padding: '0.18rem 0.4rem' }}>
+                              {formatTakeMicBadge(take)}
+                            </span>
                             <span className="v2-mono-dim">
                               {take.durationSeconds ? `${take.durationSeconds}s` : 'WAV'}
                             </span>
@@ -820,6 +833,14 @@ export function DesktopStudioApp({ store }: { store: FieldAtlasStore }) {
         {store.inspectedTake ? (
           <AcousticInspectorPlayer
             selectedTake={store.inspectedTake}
+            classification={
+              'fileName' in store.inspectedTake
+                ? (mapSession?.points.find(
+                    (p) => p.id === (store.inspectedTake as SessionAudioTake).associatedPointId,
+                  )?.soundscapeClassification ?? null)
+                : store.inspectedTake.acoustics.classification
+            }
+            isAnalyzing={store.busyAction === `yamnet-${store.inspectedTake.id}`}
             onAnalyzeWithYamNet={store.analyzeTakeWithYamNet}
           />
         ) : (
