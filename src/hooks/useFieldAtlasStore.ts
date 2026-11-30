@@ -697,6 +697,35 @@ export function useFieldAtlasStore() {
     [notify, persistSession],
   );
 
+  const removeAudioTake = useCallback(
+    async (sessionId: string, takeId: string) => {
+      const target = sessionsRef.current.find((s) => s.id === sessionId);
+      if (!target) return;
+      const nextTakes = target.audioTakes.filter((t) => t.id !== takeId);
+      if (nextTakes.length === target.audioTakes.length) return;
+      await persistSession({ ...target, audioTakes: nextTakes });
+      setInspectedTake((curr) => (curr?.id === takeId ? null : curr));
+      notify('Toma eliminada');
+    },
+    [notify, persistSession],
+  );
+
+  const clearSessionZoomTakes = useCallback(
+    async (sessionId: string) => {
+      const target = sessionsRef.current.find((s) => s.id === sessionId);
+      if (!target) return;
+      const keptSlates = target.audioTakes.filter((t) => t.inputSetup.includes('iPhone'));
+      const removedCount = target.audioTakes.length - keptSlates.length;
+      if (removedCount === 0) return;
+      await persistSession({ ...target, audioTakes: keptSlates });
+      setInspectedTake((curr) =>
+        curr && !keptSlates.some((t) => t.id === curr.id) ? null : curr,
+      );
+      notify(`${removedCount} tomas H6 eliminadas de ${target.name}`, 'warn');
+    },
+    [notify, persistSession],
+  );
+
   const syncSessionRemote = useCallback(
     async (sessionId: string, silent = false) => {
       const target = sessionsRef.current.find((s) => s.id === sessionId);
@@ -1024,6 +1053,8 @@ export function useFieldAtlasStore() {
     logFieldPoint,
     importZoomFiles,
     realignSessionZoomClock,
+    removeAudioTake,
+    clearSessionZoomTakes,
     syncSessionRemote,
     refreshRemoteCatalog,
     syncAllNow,

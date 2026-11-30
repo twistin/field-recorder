@@ -5,6 +5,7 @@ import {
   Disc,
   Download,
   FolderOpen,
+  FolderUp,
   HardDrive,
   Layers,
   LocateFixed,
@@ -97,6 +98,7 @@ export function DesktopStudioApp({ store }: { store: FieldAtlasStore }) {
   const [newPreset, setNewPreset] = useState('Zoom H6 · XY');
   const [clockOffsetMin, setClockOffsetMin] = useState('0');
   const h6FileRef = useRef<HTMLInputElement | null>(null);
+  const h6FolderRef = useRef<HTMLInputElement | null>(null);
 
   const visibleTakes = useMemo(
     () => filterSoundscapeTakes(store.soundscapeTakes, filters),
@@ -139,6 +141,21 @@ export function DesktopStudioApp({ store }: { store: FieldAtlasStore }) {
         type="file"
         accept=".wav,.bwf,.flac,.mp3,.m4a,audio/*"
         multiple
+        className="hidden"
+        onChange={(e) => {
+          const targetId = store.selectedSession?.id ?? store.activeSession?.id;
+          if (targetId) {
+            void store.importZoomFiles(targetId, e.target.files, Number(clockOffsetMin) || 0);
+          }
+          e.currentTarget.value = '';
+        }}
+      />
+
+      <input
+        ref={h6FolderRef}
+        type="file"
+        multiple
+        {...({ webkitdirectory: '', directory: '' } as Record<string, string>)}
         className="hidden"
         onChange={(e) => {
           const targetId = store.selectedSession?.id ?? store.activeSession?.id;
@@ -619,7 +636,16 @@ export function DesktopStudioApp({ store }: { store: FieldAtlasStore }) {
                       className="v2-btn"
                       onClick={() => h6FileRef.current?.click()}
                     >
-                      <Upload className="h-3.5 w-3.5" aria-hidden="true" /> IMPORTAR H6
+                      <Upload className="h-3.5 w-3.5" aria-hidden="true" /> ARCHIVOS H6
+                    </button>
+
+                    <button
+                      type="button"
+                      className="v2-btn"
+                      onClick={() => h6FolderRef.current?.click()}
+                      title="Seleccionar FOLDER01 o carpeta completa de la SD"
+                    >
+                      <FolderUp className="h-3.5 w-3.5" aria-hidden="true" /> CARPETA H6
                     </button>
 
                     <div className="v2-bar" style={{ gap: '0.25rem' }}>
@@ -704,23 +730,50 @@ export function DesktopStudioApp({ store }: { store: FieldAtlasStore }) {
                 </section>
 
                 <section className="v2-panel">
-                  <span className="v2-mono-label">
-                    TOMAS H6 / SLATES ({store.selectedSession.audioTakes.length})
-                  </span>
+                  <div className="v2-bar">
+                    <span className="v2-mono-label">
+                      TOMAS H6 / SLATES ({store.selectedSession.audioTakes.length})
+                    </span>
+                    {store.selectedSession.audioTakes.some((t) => !t.inputSetup.includes('iPhone')) ? (
+                      <button
+                        type="button"
+                        className="v2-btn v2-btn--danger"
+                        style={{ padding: '0.24rem 0.5rem', minBlockSize: '26px', fontSize: '0.68rem' }}
+                        onClick={() => void store.clearSessionZoomTakes(store.selectedSession!.id)}
+                      >
+                        <Trash2 className="h-3 w-3" aria-hidden="true" /> VACIAR H6
+                      </button>
+                    ) : null}
+                  </div>
                   <ul className="v2-log-list">
                     {store.selectedSession.audioTakes.map((take) => (
                       <li key={take.id}>
-                        <button
-                          type="button"
+                        <div
                           className={`v2-log-row ${store.inspectedTake?.id === take.id ? 'is-selected' : ''}`}
-                          onClick={() => store.setInspectedTake(take)}
+                          style={{ gridTemplateColumns: 'auto minmax(0, 1fr) auto auto' }}
                         >
                           <span className={`v2-led ${take.associatedPointId ? 'is-ok' : 'is-warn'}`} />
-                          <span className="v2-log-row__title">{take.fileName}</span>
-                          <span className="v2-mono-dim">
-                            {take.durationSeconds ? `${take.durationSeconds}s` : 'WAV'}
-                          </span>
-                        </button>
+                          <button
+                            type="button"
+                            style={{ all: 'unset', cursor: 'pointer', minWidth: 0, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem' }}
+                            onClick={() => store.setInspectedTake(take)}
+                          >
+                            <span className="v2-log-row__title">{take.fileName}</span>
+                            <span className="v2-mono-dim">
+                              {take.durationSeconds ? `${take.durationSeconds}s` : 'WAV'}
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            className="v2-icon-btn"
+                            style={{ width: '24px', height: '24px', minBlockSize: '24px' }}
+                            onClick={() => void store.removeAudioTake(store.selectedSession!.id, take.id)}
+                            aria-label={`Eliminar ${take.fileName}`}
+                            title={`Eliminar ${take.fileName}`}
+                          >
+                            <Trash2 className="h-3 w-3" />
+                          </button>
+                        </div>
                       </li>
                     ))}
                   </ul>
