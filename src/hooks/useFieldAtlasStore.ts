@@ -21,7 +21,10 @@ import {
   exportSessionGpx,
   exportSessionPointCsv,
   exportSessionPointKml,
+  exportTakeForAudacity,
+  exportTakeForSoundly,
 } from '../lib/exportFieldSession';
+import { readWavHeaderMetadata } from '../lib/zoomImport';
 import { deleteFieldSession, listFieldSessions, saveFieldSession } from '../lib/fieldSessionsDb';
 import { reverseGeocodePlace } from '../lib/locationLookup';
 import { listStoredRecordings, saveStoredRecording, type StoredRecording } from '../lib/recordingsDb';
@@ -781,6 +784,111 @@ export function useFieldAtlasStore() {
     [notify, persistSession],
   );
 
+  const updateAudioTakeMetadata = useCallback(
+    async (
+      sessionId: string,
+      takeId: string,
+      patch: Partial<
+        Pick<
+          SessionAudioTake,
+          'ucsCatId' | 'ucsFxName' | 'ucsCreatorId' | 'ucsKeywords' | 'takeNotes'
+        >
+      >,
+    ) => {
+      const target = sessionsRef.current.find((s) => s.id === sessionId);
+      if (!target) return;
+      let updatedTake: SessionAudioTake | null = null;
+      const nextTakes = target.audioTakes.map((t) => {
+        if (t.id !== takeId) return t;
+        updatedTake = { ...t, ...patch };
+        return updatedTake;
+      });
+      if (!updatedTake) return;
+      await persistSession({ ...target, audioTakes: nextTakes });
+      setInspectedTake((curr) => (curr?.id === takeId && updatedTake ? updatedTake : curr));
+    },
+    [persistSession],
+  );
+
+  const replaceAudioTakeBlob = useCallback(
+    async (sessionId: string, takeId: string, file: File) => {
+      const target = sessionsRef.current.find((s) => s.id === sessionId);
+      if (!target) return;
+      setBusyAction(`replace-${takeId}`);
+      try {
+        const header = await readWavHeaderMetadata(file);
+        const nowIso = new Date().toISOString();
+        let replacedTake: SessionAudioTake | null = null;
+        const nextTakes = target.audioTakes.map((t) => {
+          if (t.id !== takeId) return t;
+          replacedTake = {
+            ...t,
+            blob: file,
+            sizeBytes: file.size,
+            mimeType: file.type || t.mimeType || 'audio/wav',
+            durationSeconds: header.durationSeconds ?? t.durationSeconds,
+            sampleRateHz: header.sampleRateHz ?? t.sampleRateHz,
+            bitDepth: header.bitDepth ?? t.bitDepth,
+            channels: header.channels ?? t.channels,
+            editedInAudacityAt: nowIso,
+            cloudPath: null,
+            cloudUrl: null,
+            cloudSyncedAt: null,
+          };
+          return replacedTake;
+        });
+        if (!replacedTake) return;
+        await persistSession({ ...target, audioTakes: nextTakes });
+        setInspectedTake((curr) => (curr?.id === takeId && replacedTake ? replacedTake : curr));
+        notify(`WAV editado cargado (${(replacedTake as SessionAudioTake).durationSeconds ?? '—'}s)`);
+      } catch (err) {
+        notify(err instanceof Error ? err.message : 'No se pudo cargar el WAV editado', 'err');
+      } finally {
+        setBusyAction(null);
+      }
+    },
+    [notify, persistSession],
+  );
+
+  const downloadForAudacity = useCallback(
+    async (take: SessionAudioTake) => {
+      try {
+        let markers: Array<{ timeSeconds: number; label: string }> = [];
+        try {
+          const raw = window.localStorage.getItem(`field-recorder-cue-markers:${take.id}`);
+          if (raw) markers = JSON.parse(raw) as Array<{ timeSeconds: number; label: string }>;
+        } catch {
+          // No saved markers
+        }
+        await exportTakeForAudacity(take, markers);
+        notify(
+          markers.length > 0
+            ? `Audacity: ${take.fileName} + ${markers.length} marcas (.txt)`
+            : `Audacity: ${take.fileName}`,
+        );
+      } catch (err) {
+        notify(err instanceof Error ? err.message : 'Error al exportar para Audacity', 'err');
+      }
+    },
+    [notify],
+  );
+
+  const downloadForSoundly = useCallback(
+    async (session: FieldSession, take: SessionAudioTake) => {
+      setBusyAction(`soundly-${take.id}`);
+      try {
+        const point = session.points.find((p) => p.id === take.associatedPointId) ?? null;
+        const ucsName = await exportTakeForSoundly(session, take, point);
+        notify(`Soundly: ${ucsName}`);
+      } catch (err) {
+        notify(err instanceof Error ? err.message : 'Error al exportar para Soundly', 'err');
+      } finally {
+        setBusyAction(null);
+      }
+    },
+    [notify],
+  );
+
   const syncSessionRemote = useCallback(
     async (sessionId: string, silent = false) => {
       const target = sessionsRef.current.find((s) => s.id === sessionId);
@@ -1111,6 +1219,10 @@ export function useFieldAtlasStore() {
     realignSessionZoomClock,
     removeAudioTake,
     clearSessionZoomTakes,
+    updateAudioTakeMetadata,
+    replaceAudioTakeBlob,
+    downloadForAudacity,
+    downloadForSoundly,
     syncSessionRemote,
     refreshRemoteCatalog,
     syncAllNow,

@@ -95,6 +95,11 @@ export interface SessionAudioTake {
   limiterEnabled: boolean | null;
   phantomPowerEnabled: boolean | null;
   takeNotes: string;
+  ucsCatId?: string;
+  ucsFxName?: string;
+  ucsCreatorId?: string;
+  ucsKeywords?: string[];
+  editedInAudacityAt?: string | null;
   cloudPath?: string | null;
   cloudUrl?: string | null;
   cloudSyncedAt?: string | null;

@@ -35,6 +35,7 @@ import { resolveRemoteAssetUrl } from '../../lib/catalogMerge';
 import { formatStorageBytes } from '../../lib/storageQuota';
 import { getZoomH6Channel } from '../../lib/zoomImportShared';
 import type { SessionAudioTake, SessionPhoto } from '../../types/fieldSessions';
+import { AudacitySoundlyPanel } from './AudacitySoundlyPanel';
 import { LiveLevelMeter } from './LiveLevelMeter';
 
 function formatTakeMicBadge(take: SessionAudioTake): string {
@@ -831,18 +832,39 @@ export function DesktopStudioApp({ store }: { store: FieldAtlasStore }) {
         </div>
 
         {store.inspectedTake ? (
-          <AcousticInspectorPlayer
-            selectedTake={store.inspectedTake}
-            classification={
-              'fileName' in store.inspectedTake
-                ? (mapSession?.points.find(
+          <>
+            <AcousticInspectorPlayer
+              selectedTake={store.inspectedTake}
+              classification={
+                'fileName' in store.inspectedTake
+                  ? (mapSession?.points.find(
+                      (p) => p.id === (store.inspectedTake as SessionAudioTake).associatedPointId,
+                    )?.soundscapeClassification ?? null)
+                  : store.inspectedTake.acoustics.classification
+              }
+              isAnalyzing={store.busyAction === `yamnet-${store.inspectedTake.id}`}
+              onAnalyzeWithYamNet={store.analyzeTakeWithYamNet}
+            />
+            {'fileName' in store.inspectedTake && mapSession ? (
+              <AudacitySoundlyPanel
+                session={mapSession}
+                take={store.inspectedTake}
+                linkedPoint={
+                  mapSession.points.find(
                     (p) => p.id === (store.inspectedTake as SessionAudioTake).associatedPointId,
-                  )?.soundscapeClassification ?? null)
-                : store.inspectedTake.acoustics.classification
-            }
-            isAnalyzing={store.busyAction === `yamnet-${store.inspectedTake.id}`}
-            onAnalyzeWithYamNet={store.analyzeTakeWithYamNet}
-          />
+                  ) ?? null
+                }
+                isBusy={
+                  store.busyAction === `replace-${store.inspectedTake.id}` ||
+                  store.busyAction === `soundly-${store.inspectedTake.id}`
+                }
+                onExportAudacity={store.downloadForAudacity}
+                onReplaceWav={store.replaceAudioTakeBlob}
+                onUpdateMetadata={store.updateAudioTakeMetadata}
+                onExportSoundly={store.downloadForSoundly}
+              />
+            ) : null}
+          </>
         ) : (
           <div className="v2-panel" style={{ background: 'var(--bg-well)' }}>
             <span className="v2-mono-dim">SELECCIONA UNA TOMA PARA ABRIR ONDA / ESPECTROGRAMA</span>

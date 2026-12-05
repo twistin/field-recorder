@@ -1,6 +1,12 @@
 import { format } from 'date-fns';
 import { es } from 'date-fns/locale';
 import type { FieldSession, SessionAudioTake, SessionPoint } from '../types/fieldSessions';
+import {
+  buildAudacityLabelsTxt,
+  injectWavMetadata,
+  type AudacityLabelMarker,
+  type WavSoundlyMetadata,
+} from './wavMetadataWriter';
 
 export interface FieldSessionExportSummary {
   exportedAudioCount: number;
@@ -498,9 +504,13 @@ export async function exportFieldSessionPackage(session: FieldSession): Promise<
 
     const linkedPoint = session.points.find((point) => point.id === take.associatedPointId) ?? null;
     const ucsName = buildUcsAudioFileName(session, take, linkedPoint);
+    const isWav = take.fileName.toLowerCase().endsWith('.wav') || take.fileName.toLowerCase().endsWith('.bwf');
+    const finalBlob = isWav
+      ? await injectWavMetadata(audioBlob, buildWavSoundlyMetadata(session, take, linkedPoint))
+      : audioBlob;
     zip.file(
       `${sessionFolder}/takes/files/${String(takeIndex + 1).padStart(3, '0')}-${ucsName}`,
-      audioBlob,
+      finalBlob,
     );
     exportedAudioCount += 1;
   }
@@ -620,18 +630,95 @@ export function buildUcsAudioFileName(
   take: SessionAudioTake,
   point: SessionPoint | null = null,
 ): string {
-  const catId = inferUcsCatId(point, take);
+  const catId = take.ucsCatId?.trim() || inferUcsCatId(point, take);
   const fxName = sanitizeUcsSegment(
-    point?.placeName || point?.habitat || session.name,
+    take.ucsFxName?.trim() || point?.placeName || point?.habitat || session.name,
     'FieldTake',
   );
-  const creatorId = sanitizeUcsSegment(session.projectName || 'FieldAtlas', 'FieldAtlas');
+  const creatorId = sanitizeUcsSegment(
+    take.ucsCreatorId?.trim() || session.projectName || 'FieldAtlas',
+    'FieldAtlas',
+  );
   const sourceId = sanitizeUcsSegment(
     take.detectedReference || take.fileName.replace(/\.[^/.]+$/, ''),
     'ZOOMH6',
   );
   const extension = audioExtensionFromTake(take.fileName, take.mimeType);
   return `${catId}_${fxName}_${creatorId}_${sourceId}.${extension}`;
+}
+
+export function buildWavSoundlyMetadata(
+  session: FieldSession,
+  take: SessionAudioTake,
+  point: SessionPoint | null = null,
+): WavSoundlyMetadata {
+  const category = take.ucsCatId?.trim() || inferUcsCatId(point, take);
+  const title = take.ucsFxName?.trim() || point?.placeName || session.name;
+  const creator = take.ucsCreatorId?.trim() || session.projectName || 'FieldAtlas';
+  const keywords = Array.from(
+    new Set([
+      ...(take.ucsKeywords ?? []),
+      ...(point?.tags ?? []),
+      ...(point?.soundscapeClassification?.tags ?? []),
+    ]),
+  ).filter(Boolean);
+
+  const gpsText = point ? `${point.gps.lat.toFixed(5)}, ${point.gps.lon.toFixed(5)}` : '';
+  const descriptionParts = [
+    take.takeNotes || point?.notes || '',
+    point?.habitat ? `Hábitat: ${point.habitat}` : '',
+    point?.observedWeather || point?.automaticWeather?.summary || '',
+    gpsText ? `GPS: ${gpsText}` : '',
+    take.inputSetup || session.equipmentPreset,
+  ].filter(Boolean);
+
+  return {
+    title,
+    category,
+    creator,
+    sourceRef: take.detectedReference || take.fileName.replace(/\.[^/.]+$/, ''),
+    description: descriptionParts.join(' · '),
+    keywords,
+    recordedAtIso: take.inferredRecordedAt || session.startedAt,
+    project: session.projectName || 'Field Atlas',
+    scene: point?.placeName || session.region || session.name,
+    take: take.detectedReference || take.fileName,
+    location: point?.placeName || session.region || '',
+    gps: gpsText,
+    microphone: take.inputSetup || session.equipmentPreset,
+  };
+}
+
+export async function exportTakeForAudacity(
+  take: SessionAudioTake,
+  markers: readonly AudacityLabelMarker[] = [],
+): Promise<void> {
+  const audioBlob = await resolveStoredBlob(take);
+  if (!audioBlob) {
+    throw new Error(`No hay audio local disponible para ${take.fileName}.`);
+  }
+  downloadBlob(audioBlob, take.fileName);
+  if (markers.length > 0) {
+    const stem = take.fileName.replace(/\.[^/.]+$/, '');
+    const txt = buildAudacityLabelsTxt(markers);
+    downloadBlob(new Blob([txt], { type: 'text/plain;charset=utf-8' }), `${stem}.labels.txt`);
+  }
+}
+
+export async function exportTakeForSoundly(
+  session: FieldSession,
+  take: SessionAudioTake,
+  point: SessionPoint | null = null,
+): Promise<string> {
+  const audioBlob = await resolveStoredBlob(take);
+  if (!audioBlob) {
+    throw new Error(`No hay audio local disponible para ${take.fileName}.`);
+  }
+  const ucsName = buildUcsAudioFileName(session, take, point);
+  const meta = buildWavSoundlyMetadata(session, take, point);
+  const outBlob = await injectWavMetadata(audioBlob, meta);
+  downloadBlob(outBlob, ucsName);
+  return ucsName;
 }
 
 export function buildSessionGeoJson(session: FieldSession): string {
