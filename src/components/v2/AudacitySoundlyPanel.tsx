@@ -111,7 +111,14 @@ export function AudacitySoundlyPanel({
 
       {/* 1. Audacity Round-Trip */}
       <div className="v2-bar">
-        <span className="v2-mono-label">AUDACITY · EDICIÓN</span>
+        <span className="v2-mono-label v2-audacity-label" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}>
+          <span
+            className="v2-led"
+            style={{ background: 'var(--audacity)', boxShadow: '0 0 8px color-mix(in srgb, var(--audacity) 70%, transparent)' }}
+            aria-hidden="true"
+          />
+          AUDACITY · EDICIÓN
+        </span>
         {take.editedInAudacityAt ? (
           <span className="v2-pill is-ok">
             <Check className="h-3 w-3" aria-hidden="true" /> EDITADO
@@ -122,14 +129,14 @@ export function AudacitySoundlyPanel({
       <div className="v2-bar">
         <button
           type="button"
-          className="v2-btn"
+          className="v2-btn v2-btn--audacity"
           style={{ flex: 1 }}
           disabled={isBusy}
           onClick={() => void onExportAudacity(take)}
-          title="Descarga el WAV y el archivo .labels.txt con tus marcadores para abrir en Audacity"
+          title="Abre el WAV directamente en Audacity (en local) y guarda las marcas .labels.txt"
         >
           <Scissors className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>WAV + MARCAS</span>
+          <span>ABRIR EN AUDACITY</span>
         </button>
 
         <button

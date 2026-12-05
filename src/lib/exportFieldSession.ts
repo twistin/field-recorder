@@ -689,20 +689,64 @@ export function buildWavSoundlyMetadata(
   };
 }
 
+function encodeUtf8Base64(text: string): string {
+  const bytes = new TextEncoder().encode(text);
+  let binary = '';
+  for (const byte of bytes) {
+    binary += String.fromCharCode(byte);
+  }
+  return btoa(binary);
+}
+
+export interface AudacityExportResult {
+  mode: 'audacity-app' | 'download';
+  wavPath?: string;
+}
+
 export async function exportTakeForAudacity(
   take: SessionAudioTake,
   markers: readonly AudacityLabelMarker[] = [],
-): Promise<void> {
+): Promise<AudacityExportResult> {
   const audioBlob = await resolveStoredBlob(take);
   if (!audioBlob) {
     throw new Error(`No hay audio local disponible para ${take.fileName}.`);
   }
-  downloadBlob(audioBlob, take.fileName);
-  if (markers.length > 0) {
-    const stem = take.fileName.replace(/\.[^/.]+$/, '');
-    const txt = buildAudacityLabelsTxt(markers);
-    downloadBlob(new Blob([txt], { type: 'text/plain;charset=utf-8' }), `${stem}.labels.txt`);
+
+  const labelsTxt = markers.length > 0 ? buildAudacityLabelsTxt(markers) : '';
+
+  if (typeof window !== 'undefined' && typeof fetch === 'function') {
+    try {
+      const headers: Record<string, string> = {
+        'content-type': 'application/octet-stream',
+      };
+      if (labelsTxt) {
+        headers['x-audacity-labels-b64'] = encodeUtf8Base64(labelsTxt);
+      }
+      const res = await fetch(
+        `/api/local/open-audacity?fileName=${encodeURIComponent(take.fileName)}`,
+        {
+          method: 'POST',
+          headers,
+          body: audioBlob,
+        },
+      );
+      if (res.ok) {
+        const data = (await res.json()) as { opened?: boolean; wavPath?: string };
+        if (data.opened) {
+          return { mode: 'audacity-app', wavPath: data.wavPath };
+        }
+      }
+    } catch {
+      // Fallback to browser download on production/non-local hosts
+    }
   }
+
+  downloadBlob(audioBlob, take.fileName);
+  if (labelsTxt) {
+    const stem = take.fileName.replace(/\.[^/.]+$/, '');
+    downloadBlob(new Blob([labelsTxt], { type: 'text/plain;charset=utf-8' }), `${stem}.labels.txt`);
+  }
+  return { mode: 'download' };
 }
 
 export async function exportTakeForSoundly(

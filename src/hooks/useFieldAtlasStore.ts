@@ -860,12 +860,20 @@ export function useFieldAtlasStore() {
         } catch {
           // No saved markers
         }
-        await exportTakeForAudacity(take, markers);
-        notify(
-          markers.length > 0
-            ? `Audacity: ${take.fileName} + ${markers.length} marcas (.txt)`
-            : `Audacity: ${take.fileName}`,
-        );
+        const result = await exportTakeForAudacity(take, markers);
+        if (result.mode === 'audacity-app') {
+          notify(
+            markers.length > 0
+              ? `Abierto en Audacity: ${take.fileName} (+ ${markers.length} marcas .txt en Descargas/FieldAtlas-Audacity)`
+              : `Abierto en Audacity: ${take.fileName}`,
+          );
+        } else {
+          notify(
+            markers.length > 0
+              ? `Audacity: ${take.fileName} + ${markers.length} marcas (.txt)`
+              : `Audacity: ${take.fileName}`,
+          );
+        }
       } catch (err) {
         notify(err instanceof Error ? err.message : 'Error al exportar para Audacity', 'err');
       }

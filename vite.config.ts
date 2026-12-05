@@ -1,9 +1,14 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
+import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
+import { promisify } from 'node:util';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { defineConfig, type Plugin } from 'vite';
+
+const execFileAsync = promisify(execFile);
 
 const LOCAL_SYNC_DIR = path.resolve(__dirname, '.local-dev-sync');
 const LOCAL_SESSIONS_DIR = path.join(LOCAL_SYNC_DIR, 'sessions');
@@ -193,6 +198,33 @@ function localFieldSyncDevPlugin(): Plugin {
               res.end(data);
             } catch {
               sendJson(res, 404, { error: 'Blob not found.' });
+            }
+            return;
+          }
+
+          if (url.pathname === '/api/local/open-audacity' && req.method === 'POST') {
+            const rawName = url.searchParams.get('fileName') || 'take.wav';
+            const safeName = path.basename(rawName).replace(/[^a-zA-Z0-9._-]/g, '_') || 'take.wav';
+            const targetDir = path.join(os.homedir(), 'Downloads', 'FieldAtlas-Audacity');
+            await fs.mkdir(targetDir, { recursive: true });
+            const wavPath = path.join(targetDir, safeName);
+            const body = await readRequestBody(req);
+            await fs.writeFile(wavPath, body);
+
+            const labelsHeader = req.headers['x-audacity-labels-b64'];
+            let labelsPath: string | null = null;
+            if (typeof labelsHeader === 'string' && labelsHeader.trim().length > 0) {
+              const labelsText = Buffer.from(labelsHeader, 'base64').toString('utf8');
+              const stem = safeName.replace(/\.[^/.]+$/, '');
+              labelsPath = path.join(targetDir, `${stem}.labels.txt`);
+              await fs.writeFile(labelsPath, labelsText, 'utf8');
+            }
+
+            if (process.platform === 'darwin') {
+              await execFileAsync('open', ['-a', 'Audacity', wavPath]);
+              sendJson(res, 200, { opened: true, wavPath, labelsPath });
+            } else {
+              sendJson(res, 200, { opened: false, wavPath, labelsPath });
             }
             return;
           }

@@ -73,6 +73,8 @@
     --led-ok: #22c55e;
     --led-warn: #f59e0b;
     --led-clip: #ff2d55;
+    --audacity: #38bdf8;
+    --audacity-fg: #04131c;
 
     /* Compatibility aliases for existing child modules */
     --ember: var(--accent);
@@ -130,6 +132,8 @@
     --accent-hover: #c73c0b;
     --led-ok: #15803d;
     --led-warn: #b45309;
+    --audacity: #0284c7;
+    --audacity-fg: #ffffff;
 
     color-scheme: light;
   }
@@ -395,6 +399,24 @@
     background: rgba(255, 45, 85, 0.12);
     border-color: rgba(255, 45, 85, 0.38);
     color: var(--led-clip);
+  }
+
+  .v2-btn--audacity {
+    background: color-mix(in srgb, var(--audacity) 18%, transparent);
+    border-color: color-mix(in srgb, var(--audacity) 65%, transparent);
+    color: var(--audacity);
+    font-weight: 700;
+  }
+
+  .v2-btn--audacity:hover:not(:disabled) {
+    background: var(--audacity);
+    border-color: var(--audacity);
+    color: var(--audacity-fg);
+  }
+
+  .v2-audacity-label {
+    color: var(--audacity);
+    font-weight: 700;
   }
 
   .v2-icon-btn {
