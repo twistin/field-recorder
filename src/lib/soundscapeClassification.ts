@@ -26,8 +26,8 @@ interface AggregateFeatures {
 const DEFAULT_DURATION_MS = 15_000;
 const MEDIAPIPE_WASM_BASE_PATH = '/mediapipe/tasks-audio/wasm';
 const YAMNET_MODEL_PATH = '/models/yamnet.tflite';
-const YAMNET_TOPK = 8;
-const YAMNET_SCORE_THRESHOLD = 0.08;
+const YAMNET_TOPK = 12;
+const YAMNET_SCORE_THRESHOLD = 0.05;
 
 let classifierPromise: Promise<MediaPipeAudioClassifier> | null = null;
 
@@ -310,63 +310,46 @@ function concatFloat32Chunks(chunks: Float32Array[]): Float32Array {
   return merged;
 }
 
-function mapYamnetCategory(categoryName: string): string | null {
+const YAMNET_FIELD_CATEGORY_RULES: ReadonlyArray<{ label: string; keywords: readonly string[] }> = [
+  { label: 'Personas hablando', keywords: ['speech', 'conversation', 'narration', 'babbling', 'whisper'] },
+  { label: 'Risas / voces', keywords: ['laughter', 'giggle', 'chatter', 'crowd', 'cheering', 'applause', 'cough'] },
+  { label: 'Música', keywords: ['music', 'singing', 'choir', 'musical instrument', 'guitar', 'piano'] },
+  { label: 'Pájaros', keywords: ['bird', 'chirp', 'tweet', 'crow', 'owl', 'gull', 'pigeon', 'duck', 'rooster', 'woodpecker'] },
+  { label: 'Insectos / grillos', keywords: ['insect', 'cricket', 'cicada', 'bee', 'mosquito', 'fly'] },
+  { label: 'Perros', keywords: ['dog', 'bark', 'growling', 'howl'] },
+  { label: 'Ranas / anfibios', keywords: ['frog', 'croak'] },
+  { label: 'Fauna / ganado', keywords: ['livestock', 'cattle', 'cow', 'sheep', 'goat', 'horse', 'animal'] },
+  { label: 'Mar u oleaje', keywords: ['ocean', 'waves', 'surf'] },
+  { label: 'Río o arroyo', keywords: ['stream', 'waterfall', 'gurgling', 'brook'] },
+  { label: 'Agua', keywords: ['water', 'splash', 'drip', 'pour', 'fountain'] },
+  { label: 'Truenos', keywords: ['thunder'] },
+  { label: 'Lluvia', keywords: ['rain', 'raindrop'] },
+  { label: 'Hojas / vegetación', keywords: ['rustling leaves', 'rustle'] },
+  { label: 'Viento', keywords: ['wind', 'gust'] },
+  { label: 'Pasos', keywords: ['footsteps', 'walk, footsteps', 'run'] },
+  { label: 'Puertas / golpes', keywords: ['door', 'knock', 'slam', 'wood', 'tap'] },
+  { label: 'Tren / ferrocarril', keywords: ['train', 'rail', 'subway', 'railroad'] },
+  { label: 'Avión / helicóptero', keywords: ['aircraft', 'airplane', 'helicopter', 'propeller', 'jet'] },
+  { label: 'Barco / puerto', keywords: ['boat', 'ship', 'motorboat', 'foghorn', 'sailing'] },
+  { label: 'Sirena / claxon', keywords: ['siren', 'alarm', 'horn', 'honk'] },
+  { label: 'Campanas', keywords: ['bell', 'chime', 'church bell'] },
+  { label: 'Tráfico', keywords: ['traffic', 'vehicle', 'car', 'motorcycle', 'truck', 'bus'] },
+  { label: 'Maquinaria / motor', keywords: ['engine', 'motor', 'tools', 'saw', 'drill', 'hum', 'fan', 'air conditioning'] },
+  { label: 'Fuego / crepitación', keywords: ['fire', 'crackle'] },
+];
+
+export function mapYamnetCategory(categoryName: string): string | null {
   const normalized = categoryName.toLowerCase();
-
-  if (
-    normalized.includes('speech') ||
-    normalized.includes('conversation') ||
-    normalized.includes('narration') ||
-    normalized.includes('babbling') ||
-    normalized.includes('whisper')
-  ) {
-    return 'Personas hablando';
+  for (const rule of YAMNET_FIELD_CATEGORY_RULES) {
+    if (
+      rule.keywords.some((kw) => {
+        const escaped = kw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        return new RegExp(`(?:^|[^a-z])${escaped}`).test(normalized);
+      })
+    ) {
+      return rule.label;
+    }
   }
-
-  if (
-    normalized.includes('music') ||
-    normalized.includes('singing') ||
-    normalized.includes('choir') ||
-    normalized.includes('musical instrument')
-  ) {
-    return 'Música';
-  }
-
-  if (normalized.includes('bird') || normalized.includes('chirp') || normalized.includes('tweet')) {
-    return 'Pájaros';
-  }
-
-  if (normalized.includes('footsteps') || normalized.includes('walk, footsteps') || normalized.includes('run')) {
-    return 'Pasos';
-  }
-
-  if (normalized.includes('stream') || normalized.includes('waterfall') || normalized.includes('gurgling')) {
-    return 'Río o arroyo';
-  }
-
-  if (normalized.includes('ocean') || normalized.includes('waves') || normalized.includes('surf')) {
-    return 'Mar u oleaje';
-  }
-
-  if (normalized.includes('rain') || normalized.includes('thunderstorm')) {
-    return 'Lluvia';
-  }
-
-  if (normalized.includes('wind') || normalized.includes('rustling leaves')) {
-    return 'Viento';
-  }
-
-  if (
-    normalized.includes('traffic') ||
-    normalized.includes('vehicle') ||
-    normalized.includes('car') ||
-    normalized.includes('motorcycle') ||
-    normalized.includes('truck') ||
-    normalized.includes('bus')
-  ) {
-    return 'Tráfico';
-  }
-
   return null;
 }
 
@@ -394,40 +377,62 @@ async function getAudioClassifier(): Promise<MediaPipeAudioClassifier> {
   return classifierPromise;
 }
 
-function buildModelClassification(
+export function buildModelClassification(
   results: AudioClassifierResult[],
   durationSeconds: number,
 ): SoundscapeClassification | null {
-  const scoreByLabel = new Map<string, number>();
-  const rawByLabel = new Map<string, Set<string>>();
+  const sumByLabel = new Map<string, number>();
+  const peakByLabel = new Map<string, number>();
+  const activeWindowsByLabel = new Map<string, number>();
 
   results.forEach((result) => {
+    const windowMaxByLabel = new Map<string, number>();
     result.classifications.forEach((head) => {
       head.categories.forEach((category) => {
         const mappedLabel = mapYamnetCategory(category.categoryName || category.displayName);
         if (!mappedLabel) {
           return;
         }
-
-        scoreByLabel.set(mappedLabel, (scoreByLabel.get(mappedLabel) ?? 0) + category.score);
-        const rawLabels = rawByLabel.get(mappedLabel) ?? new Set<string>();
-        rawLabels.add(category.categoryName || category.displayName);
-        rawByLabel.set(mappedLabel, rawLabels);
+        const prev = windowMaxByLabel.get(mappedLabel) ?? 0;
+        if (category.score > prev) {
+          windowMaxByLabel.set(mappedLabel, category.score);
+        }
       });
+    });
+
+    windowMaxByLabel.forEach((windowScore, label) => {
+      sumByLabel.set(label, (sumByLabel.get(label) ?? 0) + windowScore);
+      peakByLabel.set(label, Math.max(peakByLabel.get(label) ?? 0, windowScore));
+      if (windowScore >= 0.08) {
+        activeWindowsByLabel.set(label, (activeWindowsByLabel.get(label) ?? 0) + 1);
+      }
     });
   });
 
   const windowCount = Math.max(1, results.length);
-  const ranked = Array.from(scoreByLabel.entries())
-    .map(([label, score]) => ({
-      label,
-      score: score / windowCount,
-      raw: Array.from(rawByLabel.get(label) ?? []),
-    }))
-    .sort((left, right) => right.score - left.score);
+  const ranked = Array.from(sumByLabel.entries())
+    .map(([label, sumScore]) => {
+      const avgScore = sumScore / windowCount;
+      const peakScore = peakByLabel.get(label) ?? 0;
+      const activeWindows = activeWindowsByLabel.get(label) ?? 0;
+      const salience = 0.55 * avgScore + 0.45 * peakScore;
+      return {
+        label,
+        avgScore,
+        peakScore,
+        activeWindows,
+        salience,
+      };
+    })
+    .sort((left, right) => right.salience - left.salience);
 
-  const selected = ranked.filter((entry) => entry.score >= 0.12).slice(0, 5);
-  const fallbackSelection = selected.length > 0 ? selected : ranked.filter((entry) => entry.score >= 0.08).slice(0, 3);
+  const selected = ranked
+    .filter((entry) => entry.avgScore >= 0.04 || entry.peakScore >= 0.24 || entry.activeWindows >= 2)
+    .slice(0, 6);
+  const fallbackSelection =
+    selected.length > 0
+      ? selected
+      : ranked.filter((entry) => entry.peakScore >= 0.12).slice(0, 3);
 
   if (fallbackSelection.length === 0) {
     return null;
@@ -435,8 +440,8 @@ function buildModelClassification(
 
   const tags = fallbackSelection.map((entry) => entry.label);
   const detailLines = fallbackSelection
-    .slice(0, 3)
-    .map((entry) => `${entry.label} ${Math.round(entry.score * 100)}%`)
+    .slice(0, 4)
+    .map((entry) => `${entry.label} ${Math.min(100, Math.round(entry.salience * 100))}%`)
     .join(' · ');
 
   return {
