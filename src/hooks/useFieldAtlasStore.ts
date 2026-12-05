@@ -23,6 +23,7 @@ import {
   exportSessionPointKml,
   exportTakeForAudacity,
   exportTakeForSoundly,
+  resolveStoredBlob,
 } from '../lib/exportFieldSession';
 import { readWavHeaderMetadata } from '../lib/zoomImport';
 import { deleteFieldSession, listFieldSessions, saveFieldSession } from '../lib/fieldSessionsDb';
@@ -989,6 +990,9 @@ export function useFieldAtlasStore() {
         if (!blob || blob.size === 0) {
           const rec = recordings.find((r) => r.id === take.id);
           if (rec?.audioBlob.size) blob = rec.audioBlob;
+        }
+        if ((!blob || blob.size === 0) && 'fileName' in take) {
+          blob = await resolveStoredBlob(take);
         }
         if (!blob || blob.size === 0) {
           notify('Audio local no disponible para analizar', 'warn');

@@ -63,7 +63,7 @@ function buildBlobProxyUrl(blobRef: string): string {
   return `/api/storage/blob?blob=${encodeURIComponent(blobRef)}`;
 }
 
-async function resolveStoredBlob(
+export async function resolveStoredBlob(
   asset: Pick<{ blob: Blob; cloudPath?: string | null; cloudUrl?: string | null }, 'blob' | 'cloudPath' | 'cloudUrl'>,
 ): Promise<Blob | null> {
   if (asset.blob.size > 0) {
