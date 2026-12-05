@@ -632,6 +632,7 @@ export function MobileInstrumentApp({ store }: { store: FieldAtlasStore }) {
                   }
                   isAnalyzing={store.busyAction === `yamnet-${store.inspectedTake.id}`}
                   onAnalyzeWithYamNet={store.analyzeTakeWithYamNet}
+                  onRemoveClassificationTag={store.removeClassificationTag}
                 />
               ) : null}
 

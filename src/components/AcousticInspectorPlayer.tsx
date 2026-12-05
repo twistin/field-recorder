@@ -24,6 +24,8 @@ export interface AcousticInspectorPlayerProps {
   blobUrl?: string | null;
   /** Optional adapter for a later YAMNet connection. */
   onAnalyzeWithYamNet?: (take: AcousticInspectorTake) => void | Promise<void>;
+  /** Optional handler to remove an unwanted classification tag. */
+  onRemoveClassificationTag?: (take: AcousticInspectorTake, tag: string) => void | Promise<void>;
   isAnalyzing?: boolean;
   yamnetClasses?: AcousticInspectorYamnetClass[];
   className?: string;
@@ -194,6 +196,7 @@ export function AcousticInspectorPlayer({
   classification: externalClassification = null,
   blobUrl,
   onAnalyzeWithYamNet,
+  onRemoveClassificationTag,
   isAnalyzing = false,
   yamnetClasses = [],
   className = '',
@@ -615,7 +618,30 @@ export function AcousticInspectorPlayer({
           <ul className="acoustic-inspector__classes">
             {topClasses.map((item) => (
               <li key={item.label}>
-                <div><span>{item.label}</span><b>{Math.round(item.score * 100)}%</b></div>
+                <div>
+                  <span>{item.label}</span>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
+                    <b>{Math.round(item.score * 100)}%</b>
+                    {onRemoveClassificationTag ? (
+                      <button
+                        type="button"
+                        aria-label={`Eliminar etiqueta ${item.label}`}
+                        title={`Eliminar ${item.label}`}
+                        onClick={() => void onRemoveClassificationTag(selectedTake, item.label)}
+                        style={{
+                          all: 'unset',
+                          cursor: 'pointer',
+                          color: 'var(--ink-dim)',
+                          fontSize: '0.85rem',
+                          lineHeight: 1,
+                          padding: '0 0.2rem',
+                        }}
+                      >
+                        ×
+                      </button>
+                    ) : null}
+                  </span>
+                </div>
                 <span className="acoustic-inspector__bar"><i style={{ width: `${Math.min(100, item.score * 100)}%` }} /></span>
               </li>
             ))}

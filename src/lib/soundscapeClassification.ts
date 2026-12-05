@@ -297,6 +297,33 @@ function buildHeuristicDetails(features: AggregateFeatures, durationSeconds: num
   return `${detectionLabel} Escucha pasiva de ${durationSeconds} s con ${energyLabel}, ${spectralLabel} y ${textureLabel}.`;
 }
 
+/**
+ * Extracts up to `maxSeconds` of audio distributed across 5 evenly-spaced windows
+ * when a field take is longer than `maxSeconds`, so long Zoom H6 files are
+ * classified across their entire timeline without exceeding WASM memory.
+ */
+export function sampleDistributedAudioSlice(
+  channel: Float32Array,
+  sampleRate: number,
+  maxSeconds = 45,
+): Float32Array {
+  const maxSamples = Math.round(sampleRate * maxSeconds);
+  if (channel.length <= maxSamples) {
+    return channel;
+  }
+
+  const windowCount = 5;
+  const windowSamples = Math.floor(maxSamples / windowCount);
+  const out = new Float32Array(windowSamples * windowCount);
+  const maxStart = channel.length - windowSamples;
+
+  for (let i = 0; i < windowCount; i += 1) {
+    const start = Math.round((maxStart * i) / (windowCount - 1));
+    out.set(channel.subarray(start, start + windowSamples), i * windowSamples);
+  }
+  return out;
+}
+
 function concatFloat32Chunks(chunks: Float32Array[]): Float32Array {
   const totalLength = chunks.reduce((sum, chunk) => sum + chunk.length, 0);
   const merged = new Float32Array(totalLength);
@@ -318,7 +345,7 @@ const YAMNET_FIELD_CATEGORY_RULES: ReadonlyArray<{ label: string; keywords: read
   { label: 'Insectos / grillos', keywords: ['insect', 'cricket', 'cicada', 'bee', 'mosquito', 'fly'] },
   { label: 'Perros', keywords: ['dog', 'bark', 'growling', 'howl'] },
   { label: 'Ranas / anfibios', keywords: ['frog', 'croak'] },
-  { label: 'Fauna / ganado', keywords: ['livestock', 'cattle', 'cow', 'sheep', 'goat', 'horse', 'animal'] },
+  { label: 'Fauna / ganado', keywords: ['livestock', 'cattle', 'cow', 'sheep', 'goat', 'horse'] },
   { label: 'Mar u oleaje', keywords: ['ocean', 'waves', 'surf'] },
   { label: 'Río o arroyo', keywords: ['stream', 'waterfall', 'gurgling', 'brook'] },
   { label: 'Agua', keywords: ['water', 'splash', 'drip', 'pour', 'fountain'] },
@@ -602,13 +629,9 @@ export async function classifySoundscapeBlob(blob: Blob): Promise<SoundscapeClas
     const channel = buffer.getChannelData(0);
     const durationSeconds = Math.max(1, Math.round(buffer.duration));
 
-    // Cap the buffer passed to YAMNet at 45s so long Zoom H6 field takes
-    // classify quickly without exhausting WASM memory.
-    const maxYamnetSamples = Math.min(channel.length, Math.round(buffer.sampleRate * 45));
-    const yamnetSlice =
-      channel.length > maxYamnetSamples
-        ? channel.subarray(0, maxYamnetSamples)
-        : channel;
+    // Sample up to 45s distributed across the full take so long Zoom H6 files
+    // are analyzed end-to-end without exhausting WASM memory.
+    const yamnetSlice = sampleDistributedAudioSlice(channel, buffer.sampleRate, 45);
 
     try {
       const classifier = await getAudioClassifier();

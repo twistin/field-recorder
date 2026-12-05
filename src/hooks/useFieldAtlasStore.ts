@@ -1025,6 +1025,51 @@ export function useFieldAtlasStore() {
     [notify, persistSession, recordings],
   );
 
+  const removeClassificationTag = useCallback(
+    async (take: AcousticInspectorTake, tagToRemove: string) => {
+      for (const s of sessionsRef.current) {
+        const matchingTake = s.audioTakes.find((t) => t.id === take.id);
+        if (!matchingTake) continue;
+
+        const nextTakes = s.audioTakes.map((t) =>
+          t.id === take.id && t.ucsKeywords?.length
+            ? { ...t, ucsKeywords: t.ucsKeywords.filter((k) => k !== tagToRemove) }
+            : t,
+        );
+
+        const nextPoints = matchingTake.associatedPointId
+          ? s.points.map((pt) => {
+              if (pt.id !== matchingTake.associatedPointId) return pt;
+              const nextClassification = pt.soundscapeClassification
+                ? (() => {
+                    const remaining = pt.soundscapeClassification.tags.filter(
+                      (t) => t !== tagToRemove,
+                    );
+                    return {
+                      ...pt.soundscapeClassification,
+                      tags: remaining,
+                      summary: remaining.length
+                        ? remaining.join(' · ')
+                        : 'Sin etiquetas seleccionadas',
+                    };
+                  })()
+                : null;
+              return {
+                ...pt,
+                soundscapeClassification: nextClassification,
+                tags: pt.tags.filter((t) => t !== tagToRemove),
+              };
+            })
+          : s.points;
+
+        await persistSession({ ...s, points: nextPoints, audioTakes: nextTakes });
+        notify(`Etiqueta eliminada: ${tagToRemove}`);
+        return;
+      }
+    },
+    [notify, persistSession],
+  );
+
   // Flush pending local sessions & pull catalog when coming back online
   useEffect(() => {
     if (!isOnline) return;
@@ -1239,6 +1284,7 @@ export function useFieldAtlasStore() {
     refreshRemoteCatalog,
     syncAllNow,
     analyzeTakeWithYamNet,
+    removeClassificationTag,
     soundscapeTakes,
     unlinkedZoomTakes,
     linkOrphanTakeToSession,

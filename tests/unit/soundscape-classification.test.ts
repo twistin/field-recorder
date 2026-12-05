@@ -1,7 +1,11 @@
 import type { AudioClassifierResult } from '@mediapipe/tasks-audio';
 import { describe, expect, it } from 'vitest';
 
-import { buildModelClassification, mapYamnetCategory } from '../../src/lib/soundscapeClassification';
+import {
+  buildModelClassification,
+  mapYamnetCategory,
+  sampleDistributedAudioSlice,
+} from '../../src/lib/soundscapeClassification';
 
 function makeWindow(categories: Array<{ name: string; score: number }>): AudioClassifierResult {
   return {
@@ -27,6 +31,18 @@ describe('soundscapeClassification YAMNet calibration', () => {
     expect(mapYamnetCategory('Church bell')).toBe('Campanas');
     expect(mapYamnetCategory('Train')).toBe('Tren / ferrocarril');
     expect(mapYamnetCategory('Dog')).toBe('Perros');
+    expect(mapYamnetCategory('Animal')).toBeNull();
+    expect(mapYamnetCategory('Cattle')).toBe('Fauna / ganado');
+  });
+
+  it('samples 5 distributed windows across long takes instead of only the first 45s', () => {
+    const sr = 1000;
+    const totalSeconds = 200;
+    const channel = new Float32Array(sr * totalSeconds);
+    channel.fill(0.25, sr * 190);
+    const slice = sampleDistributedAudioSlice(channel, sr, 45);
+    expect(slice.length).toBe(sr * 45);
+    expect(slice[slice.length - 1]).toBeCloseTo(0.25, 5);
   });
 
   it('retains intermittent and background tags alongside a dominant source across windows', () => {

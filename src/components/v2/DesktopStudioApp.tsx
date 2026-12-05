@@ -844,6 +844,7 @@ export function DesktopStudioApp({ store }: { store: FieldAtlasStore }) {
               }
               isAnalyzing={store.busyAction === `yamnet-${store.inspectedTake.id}`}
               onAnalyzeWithYamNet={store.analyzeTakeWithYamNet}
+              onRemoveClassificationTag={store.removeClassificationTag}
             />
             {'fileName' in store.inspectedTake && mapSession ? (
               <AudacitySoundlyPanel
